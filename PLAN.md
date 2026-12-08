@@ -22,7 +22,7 @@
 - [x] Step 2.3 Structured output
 - [x] Step 2.4 Cost wiring
 - [x] Step 3.1 Agent base
-- [ ] Step 3.2 Requirements agent
+- [x] Step 3.2 Requirements agent
 - [ ] Step 3.3 Design agent
 - [ ] Step 3.4 Implement agent
 - [ ] Step 3.5 Test-plan, tests, docs agents
