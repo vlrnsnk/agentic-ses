@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from orchestrator.approvals import ApprovalProvider, AutoApprove
 from orchestrator.audit import AuditLog
 from orchestrator.context import Handler, RunContext
 from orchestrator.gates import run_gates
@@ -24,7 +25,7 @@ class Engine:
         handlers: dict[str, Handler],
         workdir: Path,
         run_id: str,
-        approvals: Any = None,
+        approvals: ApprovalProvider | None = None,
         llm: Any = None,
         cost_cap_usd: float = 3.0,
     ) -> None:
@@ -43,7 +44,7 @@ class Engine:
         self._handlers = handlers
         self._workdir = workdir
         self._run_id = run_id
-        self._approvals = approvals
+        self._approvals = approvals or AutoApprove()
         self._llm = llm
         self._cost_cap_usd = cost_cap_usd
 
@@ -93,13 +94,31 @@ class Engine:
         )
         self._save_state()
 
-    async def _run_gates(self, ctx: RunContext, gate_specs: list[str]) -> bool:
-        """Run gates and return True if all pass, False otherwise."""
+    async def _run_gates(self, ctx: RunContext, gate_specs: list[str]) -> tuple[bool, bool]:
+        """Run gates and return (all_passed, paused).
+
+        Returns:
+            (True, False) if all gates pass
+            (False, True) if a gate has pause=True
+            (False, False) if a gate fails (ok=False)
+        """
         if not gate_specs:
-            return True
+            return True, False
 
         results = run_gates(ctx, gate_specs)
         for result in results:
+            if result.pause:
+                # Pause case - audit and return (False, True)
+                # Must check pause BEFORE ok check, because pause implies ok=False
+                self._audit.append(
+                    run_id=self._run_id,
+                    node=ctx.spec.id,
+                    decision="paused",
+                    detail=result.reason,
+                )
+                self._state.paused = result.reason
+                self._save_state()
+                return False, True
             if not result.ok:
                 # Audit gate failure
                 self._audit.append(
@@ -109,19 +128,8 @@ class Engine:
                     detail=result.reason,
                 )
                 self._save_state()
-                return False
-            if result.pause:
-                # Pause case - audit and return False (handled by caller)
-                self._audit.append(
-                    run_id=self._run_id,
-                    node=ctx.spec.id,
-                    decision="paused",
-                    detail=result.reason,
-                )
-                self._state.paused = result.reason
-                self._save_state()
-                return False
-        return True
+                return False, False
+        return True, False
 
     async def _run_handler_with_retry(
         self, node_id: str, spec: NodeSpec, ctx: RunContext, is_mutating: bool
@@ -211,7 +219,12 @@ class Engine:
                     return False
 
             # Handler succeeded - run exit gates
-            if not await self._run_gates(ctx, spec.exit_gates):
+            gates_passed, gates_paused = await self._run_gates(ctx, spec.exit_gates)
+            if not gates_passed:
+                if gates_paused:
+                    node_state.status = Status.AWAITING_APPROVAL
+                    self._save_state()
+                    return False
                 # Exit gate failed - rollback if we have a checkpoint before retry/fail
                 if checkpoint_sha is not None:
                     self._workspace.rollback(checkpoint_sha)
@@ -242,11 +255,41 @@ class Engine:
                     self._save_state()
                     return False
 
-            # Check for pause from exit gates
-            if self._state.paused:
+            # Handle approval checkpoint if required
+            if spec.requires_approval:
+                # Audit approval requested
+                self._audit.append(
+                    run_id=self._run_id,
+                    node=node_id,
+                    decision="approval_requested",
+                    detail=result.summary,
+                )
                 node_state.status = Status.AWAITING_APPROVAL
                 self._save_state()
-                return False
+
+                # Request approval
+                approved = self._approvals.request(node_id, result.summary)
+
+                if approved:
+                    # Audit approved
+                    self._audit.append(
+                        run_id=self._run_id,
+                        node=node_id,
+                        decision="approved",
+                        detail=result.summary,
+                    )
+                    # Continue to success handling
+                else:
+                    # Audit rejected
+                    self._audit.append(
+                        run_id=self._run_id,
+                        node=node_id,
+                        decision="rejected",
+                        detail=result.summary,
+                    )
+                    node_state.status = Status.FAILED
+                    self._save_state()
+                    return False
 
             # Success - record artifacts, lineage, cost
             for artifact in result.artifacts:
@@ -350,16 +393,16 @@ class Engine:
         )
 
         # Run entry gates
-        if not await self._run_gates(ctx, spec.entry_gates):
-            node_state.status = Status.FAILED
-            self._save_state()
-            return False
-
-        # Check for pause from entry gates
-        if self._state.paused:
-            node_state.status = Status.AWAITING_APPROVAL
-            self._save_state()
-            return False
+        gates_passed, gates_paused = await self._run_gates(ctx, spec.entry_gates)
+        if not gates_passed:
+            if gates_paused:
+                node_state.status = Status.AWAITING_APPROVAL
+                self._save_state()
+                return False
+            else:
+                node_state.status = Status.FAILED
+                self._save_state()
+                return False
 
         # Run handler with retry logic (checkpoint created inside for mutating nodes)
         success = await self._run_handler_with_retry(node_id, spec, ctx, spec.mutates)
@@ -380,12 +423,26 @@ class Engine:
             statuses = self._get_statuses()
             ready = self._graph.ready_nodes(statuses)
 
+            # Also include paused nodes (AWAITING_APPROVAL with pause reason) for re-run
+            if self._state.paused:
+                for node_id, node_state in self._state.nodes.items():
+                    if node_state.status == Status.AWAITING_APPROVAL:
+                        spec = self._graph._specs[node_id]
+                        if all(statuses.get(dep) == Status.DONE for dep in spec.depends_on):
+                            ready.append(node_id)
+
             if not ready:
                 # No more nodes to run
                 break
 
             # Run ready nodes sequentially
             for node_id in ready:
+                # Clear pause state before re-running a paused node
+                node_state = self._state.nodes[node_id]
+                if self._state.paused and node_state.status == Status.AWAITING_APPROVAL:
+                    self._state.paused = None
+                    self._save_state()
+
                 success = await self.run_node(node_id)
 
                 # Check if safe-stop was triggered
