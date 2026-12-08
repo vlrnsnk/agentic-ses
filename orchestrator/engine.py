@@ -10,6 +10,7 @@ from orchestrator.audit import AuditLog
 from orchestrator.context import Handler, RunContext
 from orchestrator.gates import run_gates
 from orchestrator.graph import Graph
+from orchestrator.hashing import sha256_file
 from orchestrator.models import NodeResult, NodeSpec, Status
 from orchestrator.policy import check_cost
 from orchestrator.state import NodeState, RunState
@@ -55,10 +56,19 @@ class Engine:
         # Initialize audit log
         self._audit = AuditLog(workdir / "audit.jsonl")
 
-        # Initialize run state with all nodes PENDING
-        self._state = RunState(run_id=run_id)
-        for spec in specs:
-            self._state.nodes[spec.id] = NodeState(status=Status.PENDING)
+        # Load existing state or initialize new
+        state_path = workdir / "state.json"
+        if state_path.exists():
+            self._state = RunState.load(state_path)
+            # Ensure all specs have a node state (for new nodes added to pipeline)
+            for spec in specs:
+                if spec.id not in self._state.nodes:
+                    self._state.nodes[spec.id] = NodeState(status=Status.PENDING)
+        else:
+            # Initialize run state with all nodes PENDING
+            self._state = RunState(run_id=run_id)
+            for spec in specs:
+                self._state.nodes[spec.id] = NodeState(status=Status.PENDING)
 
         # Save initial state
         self._save_state()
@@ -74,6 +84,73 @@ class Engine:
     def _get_statuses(self) -> dict[str, Status]:
         """Get current statuses for all nodes."""
         return {node_id: node_state.status for node_id, node_state in self._state.nodes.items()}
+
+    def _detect_stale(self) -> set[str]:
+        """Detect stale nodes by comparing input hashes with current file hashes.
+
+        For each DONE node, compare each NodeState.inputs path/sha with the
+        current sha256_file. On mismatch, mark that node and all downstream
+        nodes STALE, audit "replan" with detail listing the nodes.
+
+        Returns:
+            Set of node ids that were marked STALE.
+        """
+        stale_nodes: set[str] = set()
+        stale_sources: dict[str, list[str]] = {}  # node_id -> list of changed input paths
+
+        for node_id, node_state in self._state.nodes.items():
+            if node_state.status != Status.DONE:
+                continue
+
+            # Check each input artifact path/sha
+            for path, expected_sha in node_state.inputs.items():
+                full_path = self._workdir / path
+                if not full_path.exists():
+                    # File deleted - mark as stale
+                    stale_nodes.add(node_id)
+                    stale_sources.setdefault(node_id, []).append(f"{path} (deleted)")
+                    break
+
+                try:
+                    current_sha = sha256_file(full_path)
+                except Exception:
+                    # Error reading file - mark as stale
+                    stale_nodes.add(node_id)
+                    stale_sources.setdefault(node_id, []).append(f"{path} (read error)")
+                    break
+
+                if current_sha != expected_sha:
+                    # Hash mismatch - mark as stale
+                    stale_nodes.add(node_id)
+                    stale_sources.setdefault(node_id, []).append(f"{path} (hash changed)")
+                    break
+
+        # Also mark all downstream nodes of stale nodes as stale
+        all_stale: set[str] = set(stale_nodes)
+        for node_id in stale_nodes:
+            all_stale.update(self._graph.downstream(node_id))
+
+        # Update statuses to STALE
+        for node_id in all_stale:
+            if node_id in self._state.nodes:
+                self._state.nodes[node_id].status = Status.STALE
+
+        # Audit the replan if any nodes are stale
+        if all_stale:
+            detail_parts = []
+            if stale_sources:
+                sources_str = ", ".join(f"{n}: {', '.join(p)}" for n, p in stale_sources.items())
+                detail_parts.append(f"sources: {sources_str}")
+            detail_parts.append(f"stale: {sorted(all_stale)}")
+            self._audit.append(
+                run_id=self._run_id,
+                node="engine",
+                decision="replan",
+                detail="; ".join(detail_parts),
+            )
+            self._save_state()
+
+        return all_stale
 
     def _trigger_safe_stop(self, reason: str, node_id: str) -> None:
         """Trigger safe-stop: write safe_stop.json, audit, and mark state."""
@@ -414,6 +491,9 @@ class Engine:
         Returns:
             Final RunState.
         """
+        # Detect stale nodes at the start of each run
+        self._detect_stale()
+
         while True:
             # Check if safe-stop was triggered
             if self._state.safe_stop:
