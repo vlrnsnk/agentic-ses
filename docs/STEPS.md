@@ -4,11 +4,50 @@ Do: pyproject with pydantic, pytest, pytest-asyncio, ruff, anthropic, httpx; ruf
 Test: smoke test asserts True. Done: `pytest -q` green.
 Commit: chore: init repo, plan, claude rules
 
-## Step 0.2 Hooks
-Files: .claude/settings.json, .claude/hooks/block_dangerous.sh, .claude/hooks/format_and_test.sh
-Do: PreToolUse (Bash) runs block_dangerous.sh: reads the JSON from stdin, exits 2 with a message if the command contains rm -rf, git push --force, cat .env, or `curl ... | sh`. PostToolUse (Edit|Write) runs format_and_test.sh: `ruff format . && pytest -q -x`. chmod +x both.
-Test: `echo '{"tool_input":{"command":"rm -rf /"}}' | .claude/hooks/block_dangerous.sh` exits non-zero; a harmless command exits 0.
-Commit: chore: claude code hooks
+## Step 0.2 Hooks and permissions
+Files: .claude/settings.json, .claude/hooks/block_dangerous.sh, .claude/hooks/format.sh, PLAN.md
+Do:
+1. .claude/settings.json (exact content):
+{
+  "permissions": {
+    "allow": [
+      "Bash(pytest:*)", "Bash(python -m pytest:*)", "Bash(.venv/bin/pytest:*)",
+      "Bash(ruff:*)", "Bash(.venv/bin/ruff:*)",
+      "Bash(git add:*)", "Bash(git commit:*)", "Bash(git status:*)", "Bash(git diff:*)",
+      "Bash(mvn:*)"
+    ],
+    "deny": [
+      "Read(./.env)", "Read(./.env.*)",
+      "Bash(git push:*)", "Bash(rm -rf:*)", "Bash(curl:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": ".claude/hooks/block_dangerous.sh" }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "Edit|Write",
+        "hooks": [{ "type": "command", "command": ".claude/hooks/format.sh" }] }
+    ]
+  }
+}
+2. block_dangerous.sh: bash script. Read all stdin; extract tool_input.command with
+   python3 (NOT jq): python3 -c 'import sys,json; print(json.load(sys.stdin).get("tool_input",{}).get("command",""))'
+   If the command matches (grep -E) any of: rm -rf, git push.*--force, git push.*-f( |$),
+   cat .*\.env, curl.*\|.*(sh|bash), sudo
+   then print a reason to stderr and exit 2. Otherwise exit 0.
+3. format.sh: run `ruff format . >/dev/null 2>&1 || true` then exit 0. Do NOT run pytest.
+4. chmod +x both scripts.
+5. Regenerate PLAN.md: one line `- [ ] Step X.Y Title` for EVERY "## Step" heading in
+   docs/STEPS.md (all of them, in order), with 0.1 ticked and 0.2 ticked.
+Test (put these as shell checks in tests/test_hooks.py using subprocess):
+- stdin {"tool_input":{"command":"rm -rf /"}} -> exit code 2
+- stdin {"tool_input":{"command":"git push --force"}} -> exit code 2
+- stdin {"tool_input":{"command":"cat .env"}} -> exit code 2
+- stdin {"tool_input":{"command":"pytest -q"}} -> exit code 0
+- settings.json parses as valid JSON and has the keys permissions and hooks
+Commit: chore: claude code hooks and permissions
 
 ## Step 0.3 Architecture doc
 Files: docs/architecture.md
