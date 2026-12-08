@@ -2,7 +2,7 @@
 - [x] Step 0.2 Hooks and permissions
 - [x] Step 0.3 Architecture doc
 - [x] Step 1.1 Hashing and models
-- [ ] Step 1.2 Graph
+- [x] Step 1.2 Graph
 - [ ] Step 1.3 Audit log
 - [ ] Step 1.4 State and lineage
 - [ ] Step 1.5 Gates
