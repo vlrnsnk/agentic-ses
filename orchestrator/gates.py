@@ -1,0 +1,125 @@
+"""Gate implementations for entry/exit checks."""
+
+import json
+from collections.abc import Callable
+
+from orchestrator.context import RunContext
+from orchestrator.models import GateResult
+
+Gate = Callable[[RunContext, str], GateResult]
+
+
+def _artifact_exists(ctx: RunContext, arg: str) -> GateResult:
+    """Check if artifact file exists at relative path."""
+    path = ctx.workdir / arg
+    if path.exists():
+        return GateResult(ok=True, reason=f"Artifact exists: {arg}")
+    return GateResult(ok=False, reason=f"Artifact not found: {arg}")
+
+
+def _json_valid(ctx: RunContext, arg: str) -> GateResult:
+    """Check if file parses as valid JSON."""
+    path = ctx.workdir / arg
+    if not path.exists():
+        return GateResult(ok=False, reason=f"File not found: {arg}")
+    try:
+        json.loads(path.read_text())
+        return GateResult(ok=True, reason=f"Valid JSON: {arg}")
+    except json.JSONDecodeError as e:
+        return GateResult(ok=False, reason=f"Invalid JSON in {arg}: {e}")
+
+
+def _no_open_questions(ctx: RunContext, arg: str) -> GateResult:
+    """Check if JSON file has empty open_questions list."""
+    path = ctx.workdir / arg
+    if not path.exists():
+        return GateResult(ok=False, reason=f"File not found: {arg}")
+    try:
+        data = json.loads(path.read_text())
+    except json.JSONDecodeError as e:
+        return GateResult(ok=False, reason=f"Invalid JSON in {arg}: {e}")
+
+    open_questions = data.get("open_questions", [])
+    if not open_questions:
+        return GateResult(ok=True, reason=f"No open questions in {arg}")
+    return GateResult(
+        ok=False,
+        reason=f"Open questions in {arg}: {', '.join(open_questions)}",
+        pause=True,
+    )
+
+
+def _tests_passed(ctx: RunContext, arg: str) -> GateResult:
+    """Check if test_report.json has ok: true."""
+    path = ctx.workdir / arg
+    if not path.exists():
+        return GateResult(ok=False, reason=f"Test report not found: {arg}")
+    try:
+        data = json.loads(path.read_text())
+    except json.JSONDecodeError as e:
+        return GateResult(ok=False, reason=f"Invalid JSON in {arg}: {e}")
+
+    if data.get("ok") is True:
+        return GateResult(ok=True, reason="Tests passed")
+    return GateResult(ok=False, reason=f"Tests failed: {data}")
+
+
+def _no_high_findings(ctx: RunContext, arg: str) -> GateResult:
+    """Check if findings.json has no high/critical severity items."""
+    path = ctx.workdir / arg
+    if not path.exists():
+        return GateResult(ok=False, reason=f"Findings file not found: {arg}")
+    try:
+        data = json.loads(path.read_text())
+    except json.JSONDecodeError as e:
+        return GateResult(ok=False, reason=f"Invalid JSON in {arg}: {e}")
+
+    if not isinstance(data, list):
+        return GateResult(ok=False, reason=f"Findings is not a list: {arg}")
+
+    high_findings = [
+        f for f in data if f.get("severity") in ("high", "critical")
+    ]
+    if not high_findings:
+        return GateResult(ok=True, reason="No high/critical findings")
+    return GateResult(
+        ok=False,
+        reason=(
+            f"High/critical findings: "
+            f"{', '.join(f.get('rule', 'unknown') for f in high_findings)}"
+        ),
+    )
+
+
+GATES: dict[str, Gate] = {
+    "artifact_exists": _artifact_exists,
+    "json_valid": _json_valid,
+    "no_open_questions": _no_open_questions,
+    "tests_passed": _tests_passed,
+    "no_high_findings": _no_high_findings,
+}
+
+
+def run_gates(ctx: RunContext, gate_specs: list[str]) -> list[GateResult]:
+    """Run a list of gate specifications.
+
+    Each spec is "name:arg". Unknown gate names produce a failed GateResult.
+    """
+    results = []
+    for spec in gate_specs:
+        if ":" not in spec:
+            results.append(
+                GateResult(
+                    ok=False, reason=f"Invalid gate spec (missing ':'): {spec}"
+                )
+            )
+            continue
+        name, arg = spec.split(":", 1)
+        gate = GATES.get(name)
+        if gate is None:
+            results.append(
+                GateResult(ok=False, reason=f"Unknown gate: {name}")
+            )
+            continue
+        results.append(gate(ctx, arg))
+    return results

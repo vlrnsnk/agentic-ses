@@ -1,0 +1,237 @@
+"""Tests for gates."""
+
+import json
+from pathlib import Path
+
+from orchestrator.context import RunContext
+from orchestrator.gates import GATES, run_gates
+from orchestrator.models import NodeSpec
+from orchestrator.state import RunState
+
+
+def make_context(tmp_path: Path, run_id: str = "test-run") -> RunContext:
+    """Create a RunContext for testing."""
+    state = RunState(run_id=run_id)
+    spec = NodeSpec(id="test-node")
+    from orchestrator.audit import AuditLog
+    from orchestrator.workspace import Workspace
+
+    audit = AuditLog(tmp_path / "audit.jsonl")
+    workspace = Workspace(tmp_path)
+    workspace.init()
+    return RunContext(
+        run_id=run_id,
+        workdir=tmp_path,
+        state=state,
+        spec=spec,
+        audit=audit,
+        workspace=workspace,
+    )
+
+
+def test_artifact_exists_pass(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "output.txt").write_text("hello")
+    result = GATES["artifact_exists"](ctx, "output.txt")
+    assert result.ok is True
+    assert "exists" in result.reason
+
+
+def test_artifact_exists_fail(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    result = GATES["artifact_exists"](ctx, "missing.txt")
+    assert result.ok is False
+    assert "not found" in result.reason
+
+
+def test_json_valid_pass(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "data.json").write_text('{"key": "value"}')
+    result = GATES["json_valid"](ctx, "data.json")
+    assert result.ok is True
+    assert "Valid JSON" in result.reason
+
+
+def test_json_valid_fail_invalid_json(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "bad.json").write_text("{not valid}")
+    result = GATES["json_valid"](ctx, "bad.json")
+    assert result.ok is False
+    assert "Invalid JSON" in result.reason
+
+
+def test_json_valid_fail_missing(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    result = GATES["json_valid"](ctx, "missing.json")
+    assert result.ok is False
+    assert "not found" in result.reason
+
+
+def test_no_open_questions_pass_empty(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "requirements.json").write_text(
+        json.dumps({"problem": "x", "open_questions": []})
+    )
+    result = GATES["no_open_questions"](ctx, "requirements.json")
+    assert result.ok is True
+    assert "No open questions" in result.reason
+    assert result.pause is False
+
+
+def test_no_open_questions_pass_missing_key(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "requirements.json").write_text(json.dumps({"problem": "x"}))
+    result = GATES["no_open_questions"](ctx, "requirements.json")
+    assert result.ok is True
+
+
+def test_no_open_questions_fail_with_questions(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "requirements.json").write_text(
+        json.dumps({"problem": "x", "open_questions": ["q1", "q2"]})
+    )
+    result = GATES["no_open_questions"](ctx, "requirements.json")
+    assert result.ok is False
+    assert result.pause is True
+    assert "q1" in result.reason
+    assert "q2" in result.reason
+
+
+def test_no_open_questions_fail_missing_file(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    result = GATES["no_open_questions"](ctx, "missing.json")
+    assert result.ok is False
+    assert "not found" in result.reason
+
+
+def test_tests_passed_pass(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "test_report.json").write_text(json.dumps({"ok": True}))
+    result = GATES["tests_passed"](ctx, "test_report.json")
+    assert result.ok is True
+    assert "passed" in result.reason.lower()
+
+
+def test_tests_passed_fail_false(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "test_report.json").write_text(json.dumps({"ok": False}))
+    result = GATES["tests_passed"](ctx, "test_report.json")
+    assert result.ok is False
+    assert "failed" in result.reason.lower()
+
+
+def test_tests_passed_fail_missing_ok(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "test_report.json").write_text(json.dumps({"skipped": True}))
+    result = GATES["tests_passed"](ctx, "test_report.json")
+    assert result.ok is False
+
+
+def test_tests_passed_fail_missing_file(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    result = GATES["tests_passed"](ctx, "missing.json")
+    assert result.ok is False
+    assert "not found" in result.reason
+
+
+def test_no_high_findings_pass_empty(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "findings.json").write_text(json.dumps([]))
+    result = GATES["no_high_findings"](ctx, "findings.json")
+    assert result.ok is True
+    assert "No high" in result.reason
+
+
+def test_no_high_findings_pass_only_low(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "findings.json").write_text(
+        json.dumps([{"severity": "low", "rule": "rule1"}])
+    )
+    result = GATES["no_high_findings"](ctx, "findings.json")
+    assert result.ok is True
+
+
+def test_no_high_findings_pass_medium(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "findings.json").write_text(
+        json.dumps([{"severity": "medium", "rule": "rule1"}])
+    )
+    result = GATES["no_high_findings"](ctx, "findings.json")
+    assert result.ok is True
+
+
+def test_no_high_findings_fail_high(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "findings.json").write_text(
+        json.dumps([{"severity": "high", "rule": "rule1"}])
+    )
+    result = GATES["no_high_findings"](ctx, "findings.json")
+    assert result.ok is False
+    assert "high" in result.reason.lower()
+
+
+def test_no_high_findings_fail_critical(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "findings.json").write_text(
+        json.dumps([{"severity": "critical", "rule": "rule1"}])
+    )
+    result = GATES["no_high_findings"](ctx, "findings.json")
+    assert result.ok is False
+    assert "critical" in result.reason.lower()
+
+
+def test_no_high_findings_fail_multiple(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "findings.json").write_text(
+        json.dumps(
+            [
+                {"severity": "high", "rule": "rule1"},
+                {"severity": "critical", "rule": "rule2"},
+            ]
+        )
+    )
+    result = GATES["no_high_findings"](ctx, "findings.json")
+    assert result.ok is False
+    assert "rule1" in result.reason
+    assert "rule2" in result.reason
+
+
+def test_no_high_findings_fail_not_list(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "findings.json").write_text(json.dumps({"not": "a list"}))
+    result = GATES["no_high_findings"](ctx, "findings.json")
+    assert result.ok is False
+    assert "not a list" in result.reason
+
+
+def test_no_high_findings_fail_missing_file(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    result = GATES["no_high_findings"](ctx, "missing.json")
+    assert result.ok is False
+    assert "not found" in result.reason
+
+
+def test_run_gates_unknown_gate(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    results = run_gates(ctx, ["unknown_gate:arg"])
+    assert len(results) == 1
+    assert results[0].ok is False
+    assert "Unknown gate" in results[0].reason
+
+
+def test_run_gates_invalid_spec(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    results = run_gates(ctx, ["no_colon"])
+    assert len(results) == 1
+    assert results[0].ok is False
+    assert "missing" in results[0].reason.lower()
+
+
+def test_run_gates_multiple(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "a.txt").write_text("a")
+    (tmp_path / "b.json").write_text('{"ok": true}')
+    results = run_gates(ctx, ["artifact_exists:a.txt", "tests_passed:b.json"])
+    assert len(results) == 2
+    assert results[0].ok is True
+    assert results[1].ok is True
