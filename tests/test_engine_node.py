@@ -186,9 +186,7 @@ class TestEngineSingleNode:
         assert "passed" not in decisions
 
     @pytest.mark.asyncio
-    async def test_audit_chain_verifies(
-        self, workdir: Path, specs: list[NodeSpec], handlers: dict
-    ):
+    async def test_audit_chain_verifies(self, workdir: Path, specs: list[NodeSpec], handlers: dict):
         """Audit chain verifies after successful run."""
         engine = Engine(
             specs=specs,
@@ -273,9 +271,7 @@ class TestEngineSingleNode:
         assert state.nodes["test_node"].status == Status.DONE
 
     @pytest.mark.asyncio
-    async def test_handler_exception_marks_failed(
-        self, workdir: Path, specs: list[NodeSpec]
-    ):
+    async def test_handler_exception_marks_failed(self, workdir: Path, specs: list[NodeSpec]):
         """Handler exception marks node as FAILED."""
 
         async def failing_handler(ctx):

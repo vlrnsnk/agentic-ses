@@ -237,5 +237,30 @@ class Engine:
         Returns:
             Final RunState.
         """
-        # This will be implemented in Step 1.10
-        raise NotImplementedError("run() not yet implemented")
+        while True:
+            # Get ready nodes (PENDING/STALE with all deps DONE)
+            statuses = self._get_statuses()
+            ready = self._graph.ready_nodes(statuses)
+
+            if not ready:
+                # No more nodes to run
+                break
+
+            # Run ready nodes sequentially
+            for node_id in ready:
+                success = await self.run_node(node_id)
+
+                # If node failed, stop running more nodes in this iteration
+                if not success:
+                    node_state = self._state.nodes[node_id]
+                    if node_state.status == Status.FAILED:
+                        break
+
+                # Check if run was paused
+                if self._state.paused:
+                    return self._state
+
+            # Continue to next iteration - will naturally stop when no ready nodes remain
+            # (e.g., when remaining nodes have failed dependencies)
+
+        return self._state
