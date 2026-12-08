@@ -1,6 +1,6 @@
 - [x] Step 0.1 Init
 - [x] Step 0.2 Hooks and permissions
-- [ ] Step 0.3 Architecture doc
+- [x] Step 0.3 Architecture doc
 - [ ] Step 1.1 Hashing and models
 - [ ] Step 1.2 Graph
 - [ ] Step 1.3 Audit log
