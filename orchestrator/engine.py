@@ -1,5 +1,7 @@
 """Execution engine for the orchestrator pipeline."""
 
+import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -8,8 +10,9 @@ from orchestrator.context import Handler, RunContext
 from orchestrator.gates import run_gates
 from orchestrator.graph import Graph
 from orchestrator.models import NodeResult, NodeSpec, Status
+from orchestrator.policy import check_cost
 from orchestrator.state import NodeState, RunState
-from orchestrator.workspace import Workspace
+from orchestrator.workspace import PolicyError, Workspace
 
 
 class Engine:
@@ -71,6 +74,25 @@ class Engine:
         """Get current statuses for all nodes."""
         return {node_id: node_state.status for node_id, node_state in self._state.nodes.items()}
 
+    def _trigger_safe_stop(self, reason: str, node_id: str) -> None:
+        """Trigger safe-stop: write safe_stop.json, audit, and mark state."""
+        self._state.safe_stop = reason
+        # Write safe_stop.json
+        safe_stop_data = {
+            "reason": reason,
+            "node": node_id,
+            "ts": datetime.now(UTC).isoformat(),
+        }
+        (self._workdir / "safe_stop.json").write_text(json.dumps(safe_stop_data, indent=2))
+        # Audit safe_stop
+        self._audit.append(
+            run_id=self._run_id,
+            node=node_id,
+            decision="safe_stop",
+            detail=reason,
+        )
+        self._save_state()
+
     async def _run_gates(self, ctx: RunContext, gate_specs: list[str]) -> bool:
         """Run gates and return True if all pass, False otherwise."""
         if not gate_specs:
@@ -101,14 +123,165 @@ class Engine:
                 return False
         return True
 
+    async def _run_handler_with_retry(
+        self, node_id: str, spec: NodeSpec, ctx: RunContext
+    ) -> tuple[bool, NodeResult | None]:
+        """Run handler with retry logic.
+
+        Returns:
+            (success, result): True if handler completed, False if retries
+            exhausted or policy error.
+        """
+        node_state = self._state.nodes[node_id]
+        handler = self._handlers.get(node_id)
+        if handler is None:
+            # No handler - treat as failure
+            self._audit.append(
+                run_id=self._run_id,
+                node=node_id,
+                decision="gate_failed",
+                detail="No handler registered for node",
+            )
+            node_state.status = Status.FAILED
+            self._save_state()
+            return False, None
+
+        while True:
+            try:
+                result: NodeResult = await handler(ctx)
+            except PolicyError as e:
+                # PolicyError triggers immediate safe-stop, no retry
+                self._audit.append(
+                    run_id=self._run_id,
+                    node=node_id,
+                    decision="safe_stop",
+                    detail=f"Policy violation: {e.violation.detail}",
+                )
+                self._trigger_safe_stop(f"Policy violation: {e.violation.detail}", node_id)
+                node_state.status = Status.FAILED
+                self._save_state()
+                return False, None
+            except Exception as e:
+                # Handler exception - check if we can retry
+                if node_state.attempts < spec.max_retries:
+                    node_state.attempts += 1
+                    self._audit.append(
+                        run_id=self._run_id,
+                        node=node_id,
+                        decision="retry",
+                        detail=(
+                            f"Handler exception "
+                            f"(attempt {node_state.attempts}/{spec.max_retries}): {e}"
+                        ),
+                    )
+                    self._save_state()
+                    # Retry - continue loop
+                    continue
+                else:
+                    # Retries exhausted
+                    self._trigger_safe_stop(f"retries exhausted: {node_id}", node_id)
+                    node_state.status = Status.FAILED
+                    self._save_state()
+                    return False, None
+
+            # Handler succeeded - run exit gates
+            if not await self._run_gates(ctx, spec.exit_gates):
+                # Exit gate failed - check if we can retry
+                if node_state.attempts < spec.max_retries:
+                    node_state.attempts += 1
+                    self._audit.append(
+                        run_id=self._run_id,
+                        node=node_id,
+                        decision="retry",
+                        detail=(
+                            f"Exit gate failed (attempt {node_state.attempts}/{spec.max_retries})"
+                        ),
+                    )
+                    self._save_state()
+                    # Retry - continue loop
+                    continue
+                else:
+                    # Retries exhausted
+                    self._trigger_safe_stop(f"retries exhausted: {node_id}", node_id)
+                    node_state.status = Status.FAILED
+                    self._save_state()
+                    return False, None
+
+            # Check for pause from exit gates
+            if self._state.paused:
+                node_state.status = Status.AWAITING_APPROVAL
+                self._save_state()
+                return False, result
+
+            # Success - record artifacts, lineage, cost
+            for artifact in result.artifacts:
+                artifact.produced_by = node_id
+                self._state.artifacts[artifact.path] = artifact
+
+            # Build inputs: artifacts produced by dependency nodes -> sha
+            inputs: dict[str, str] = {}
+            for dep in spec.depends_on:
+                dep_state = self._state.nodes.get(dep)
+                if dep_state:
+                    for entry in self._state.lineage:
+                        if entry["node"] == dep:
+                            for produced_path in entry.get("produced", []):
+                                if produced_path in self._state.artifacts:
+                                    artifact = self._state.artifacts[produced_path]
+                                    inputs[produced_path] = artifact.sha256
+            node_state.inputs = inputs
+
+            # Append lineage entry
+            produced_paths = [a.path for a in result.artifacts]
+            consumed = dict(inputs.items())
+            self._state.lineage.append(
+                {
+                    "node": node_id,
+                    "produced": produced_paths,
+                    "consumed": consumed,
+                }
+            )
+
+            # Add cost
+            self._state.cost_usd += result.cost_usd
+
+            # Check cost cap after adding cost
+            cost_violation = check_cost(self._state.cost_usd, self._cost_cap_usd)
+            if cost_violation:
+                self._trigger_safe_stop(cost_violation.detail, node_id)
+                node_state.status = Status.FAILED
+                self._save_state()
+                return False, None
+
+            # Success
+            node_state.status = Status.DONE
+            self._audit.append(
+                run_id=self._run_id,
+                node=node_id,
+                decision="passed",
+                detail=result.summary,
+                tokens=result.tokens,
+                cost_usd=result.cost_usd,
+            )
+            self._save_state()
+            return True, result
+
     async def run_node(self, node_id: str) -> bool:
-        """Execute a single node.
+        """Execute a single node with retries and safe-stop.
 
         Returns:
             True if node completed successfully (DONE), False otherwise.
         """
         spec = self._get_spec(node_id)
         node_state = self._state.nodes[node_id]
+
+        # Check cost cap before starting
+        cost_violation = check_cost(self._state.cost_usd, self._cost_cap_usd)
+        if cost_violation:
+            self._trigger_safe_stop(cost_violation.detail, node_id)
+            node_state.status = Status.FAILED
+            self._save_state()
+            return False
 
         # Set RUNNING
         node_state.status = Status.RUNNING
@@ -144,92 +317,9 @@ class Engine:
             self._save_state()
             return False
 
-        # Run handler
-        handler = self._handlers.get(node_id)
-        if handler is None:
-            # No handler - treat as failure
-            self._audit.append(
-                run_id=self._run_id,
-                node=node_id,
-                decision="gate_failed",
-                detail="No handler registered for node",
-            )
-            node_state.status = Status.FAILED
-            self._save_state()
-            return False
-
-        try:
-            result: NodeResult = await handler(ctx)
-        except Exception as e:
-            # Handler exception
-            self._audit.append(
-                run_id=self._run_id,
-                node=node_id,
-                decision="gate_failed",
-                detail=f"Handler exception: {e}",
-            )
-            node_state.status = Status.FAILED
-            self._save_state()
-            return False
-
-        # Record artifacts in state (set produced_by to this node)
-        for artifact in result.artifacts:
-            artifact.produced_by = node_id
-            self._state.artifacts[artifact.path] = artifact
-
-        # Build inputs: artifacts produced by dependency nodes -> sha
-        inputs: dict[str, str] = {}
-        for dep in spec.depends_on:
-            dep_state = self._state.nodes.get(dep)
-            if dep_state:
-                # Find artifacts produced by this dependency
-                for entry in self._state.lineage:
-                    if entry["node"] == dep:
-                        for produced_path in entry.get("produced", []):
-                            if produced_path in self._state.artifacts:
-                                inputs[produced_path] = self._state.artifacts[produced_path].sha256
-        node_state.inputs = inputs
-
-        # Append lineage entry
-        produced_paths = [a.path for a in result.artifacts]
-        consumed = dict(inputs.items())
-        self._state.lineage.append(
-            {
-                "node": node_id,
-                "produced": produced_paths,
-                "consumed": consumed,
-            }
-        )
-
-        # Add cost
-        self._state.cost_usd += result.cost_usd
-        # attempts tracks retry count (0 = first run, 1 = first retry, etc.)
-        # Don't increment on first successful run
-
-        # Run exit gates
-        if not await self._run_gates(ctx, spec.exit_gates):
-            node_state.status = Status.FAILED
-            self._save_state()
-            return False
-
-        # Check for pause from exit gates
-        if self._state.paused:
-            node_state.status = Status.AWAITING_APPROVAL
-            self._save_state()
-            return False
-
-        # Success
-        node_state.status = Status.DONE
-        self._audit.append(
-            run_id=self._run_id,
-            node=node_id,
-            decision="passed",
-            detail=result.summary,
-            tokens=result.tokens,
-            cost_usd=result.cost_usd,
-        )
-        self._save_state()
-        return True
+        # Run handler with retry logic
+        success, _ = await self._run_handler_with_retry(node_id, spec, ctx)
+        return success
 
     async def run(self) -> RunState:
         """Run the pipeline until done, paused, or safe-stopped.
@@ -238,6 +328,10 @@ class Engine:
             Final RunState.
         """
         while True:
+            # Check if safe-stop was triggered
+            if self._state.safe_stop:
+                return self._state
+
             # Get ready nodes (PENDING/STALE with all deps DONE)
             statuses = self._get_statuses()
             ready = self._graph.ready_nodes(statuses)
@@ -249,6 +343,10 @@ class Engine:
             # Run ready nodes sequentially
             for node_id in ready:
                 success = await self.run_node(node_id)
+
+                # Check if safe-stop was triggered
+                if self._state.safe_stop:
+                    return self._state
 
                 # If node failed, stop running more nodes in this iteration
                 if not success:

@@ -140,10 +140,18 @@ class TestEngineDAG:
 
             return handler
 
+        # Use specs with max_retries=0 for immediate failure (no retries)
+        specs = [
+            NodeSpec(id="a", depends_on=[], entry_gates=[], exit_gates=[], max_retries=0),
+            NodeSpec(id="b", depends_on=["a"], entry_gates=[], exit_gates=[], max_retries=0),
+            NodeSpec(id="c", depends_on=["b"], entry_gates=[], exit_gates=[], max_retries=0),
+            NodeSpec(id="d", depends_on=["c"], entry_gates=[], exit_gates=[], max_retries=0),
+        ]
+
         handlers = {node_id: failing_handler(node_id) for node_id in ["a", "b", "c", "d"]}
 
         engine = Engine(
-            specs=linear_specs,
+            specs=specs,
             handlers=handlers,
             workdir=workdir,
             run_id="run-1",
@@ -160,14 +168,14 @@ class TestEngineDAG:
         assert final_state.nodes["c"].status == Status.PENDING
         assert final_state.nodes["d"].status == Status.PENDING
 
-        # Execution order should only have a, b (b fails)
+        # Execution order should only have a, b (b fails immediately)
         assert execution_order == ["a", "b"]
 
     @pytest.mark.asyncio
     async def test_diamond_failure_in_b_leaves_d_pending(
         self, workdir: Path, diamond_specs: list[NodeSpec]
     ):
-        """In diamond, failure in b leaves d PENDING (c still runs)."""
+        """In diamond, failure in b triggers safe-stop, leaving c and d PENDING."""
         execution_order: list[str] = []
 
         def handler_factory(node_id: str):
@@ -185,10 +193,18 @@ class TestEngineDAG:
 
             return handler
 
+        # Use specs with max_retries=0 for immediate failure (no retries)
+        specs = [
+            NodeSpec(id="a", depends_on=[], entry_gates=[], exit_gates=[], max_retries=0),
+            NodeSpec(id="b", depends_on=["a"], entry_gates=[], exit_gates=[], max_retries=0),
+            NodeSpec(id="c", depends_on=["a"], entry_gates=[], exit_gates=[], max_retries=0),
+            NodeSpec(id="d", depends_on=["b", "c"], entry_gates=[], exit_gates=[], max_retries=0),
+        ]
+
         handlers = {node_id: handler_factory(node_id) for node_id in ["a", "b", "c", "d"]}
 
         engine = Engine(
-            specs=diamond_specs,
+            specs=specs,
             handlers=handlers,
             workdir=workdir,
             run_id="run-1",
@@ -199,17 +215,21 @@ class TestEngineDAG:
 
         # a should be DONE
         assert final_state.nodes["a"].status == Status.DONE
-        # b should be FAILED
+        # b should be FAILED (safe_stop triggered)
         assert final_state.nodes["b"].status == Status.FAILED
-        # c should still run (no dependency on b) -> DONE
-        assert final_state.nodes["c"].status == Status.DONE
-        # d depends on both b and c, so with b FAILED, d stays PENDING
+        # c and d remain PENDING because safe_stop ends the run
+        assert final_state.nodes["c"].status == Status.PENDING
         assert final_state.nodes["d"].status == Status.PENDING
 
-        # Order: a first, then b and c (in either order), d never runs
+        # Safe stop should be triggered
+        assert final_state.safe_stop is not None
+        assert "retries exhausted" in final_state.safe_stop
+        assert "b" in final_state.safe_stop
+
+        # Order: a first, then b (fails and triggers safe-stop)
         assert execution_order[0] == "a"
         assert "b" in execution_order
-        assert "c" in execution_order
+        assert "c" not in execution_order  # safe-stop prevents c from running
         assert "d" not in execution_order
 
     @pytest.mark.asyncio

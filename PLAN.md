@@ -10,8 +10,8 @@
 - [x] Step 1.7 Approvals
 - [x] Step 1.8 Workspace
 - [x] Step 1.9 Engine: single node
-- [ ] Step 1.10 Engine: sequential DAG
-- [ ] Step 1.11 Retries and safe-stop
+- [x] Step 1.10 Engine: sequential DAG
+- [x] Step 1.11 Retries and safe-stop
 - [ ] Step 1.12 Rollback in engine
 - [ ] Step 1.13 Approvals and pause in engine
 - [ ] Step 1.14 Dynamic re-planning

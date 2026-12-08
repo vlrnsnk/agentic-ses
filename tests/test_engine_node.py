@@ -25,7 +25,7 @@ class TestEngineSingleNode:
             NodeSpec(
                 id="test_node",
                 depends_on=[],
-                max_retries=2,
+                max_retries=0,  # No retries for immediate failure testing
                 requires_approval=False,
                 mutates=False,
                 entry_gates=[],
@@ -298,7 +298,8 @@ class TestEngineSingleNode:
         records = audit.read_all()
         decisions = [r["decision"] for r in records]
         assert "started" in decisions
-        assert "gate_failed" in decisions or "failed" in str(decisions).lower()
+        # With max_retries=0, handler exception triggers safe_stop immediately
+        assert "safe_stop" in decisions
 
 
 if __name__ == "__main__":
