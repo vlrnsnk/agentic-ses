@@ -17,7 +17,7 @@
 - [x] Step 1.14 Dynamic re-planning
 - [x] Step 1.15 Parallel layers
 - [x] Step 1.16 Metrics
-- [ ] Step 2.1 LLM clients
+- [x] Step 2.1 LLM clients
 - [ ] Step 2.2 Record/replay
 - [ ] Step 2.3 Structured output
 - [ ] Step 2.4 Cost wiring
