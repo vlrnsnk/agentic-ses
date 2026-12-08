@@ -19,7 +19,7 @@
 - [x] Step 1.16 Metrics
 - [x] Step 2.1 LLM clients
 - [x] Step 2.2 Record/replay
-- [ ] Step 2.3 Structured output
+- [x] Step 2.3 Structured output
 - [ ] Step 2.4 Cost wiring
 - [ ] Step 3.1 Agent base
 - [ ] Step 3.2 Requirements agent
