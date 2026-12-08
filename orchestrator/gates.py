@@ -77,16 +77,13 @@ def _no_high_findings(ctx: RunContext, arg: str) -> GateResult:
     if not isinstance(data, list):
         return GateResult(ok=False, reason=f"Findings is not a list: {arg}")
 
-    high_findings = [
-        f for f in data if f.get("severity") in ("high", "critical")
-    ]
+    high_findings = [f for f in data if f.get("severity") in ("high", "critical")]
     if not high_findings:
         return GateResult(ok=True, reason="No high/critical findings")
     return GateResult(
         ok=False,
         reason=(
-            f"High/critical findings: "
-            f"{', '.join(f.get('rule', 'unknown') for f in high_findings)}"
+            f"High/critical findings: {', '.join(f.get('rule', 'unknown') for f in high_findings)}"
         ),
     )
 
@@ -108,18 +105,12 @@ def run_gates(ctx: RunContext, gate_specs: list[str]) -> list[GateResult]:
     results = []
     for spec in gate_specs:
         if ":" not in spec:
-            results.append(
-                GateResult(
-                    ok=False, reason=f"Invalid gate spec (missing ':'): {spec}"
-                )
-            )
+            results.append(GateResult(ok=False, reason=f"Invalid gate spec (missing ':'): {spec}"))
             continue
         name, arg = spec.split(":", 1)
         gate = GATES.get(name)
         if gate is None:
-            results.append(
-                GateResult(ok=False, reason=f"Unknown gate: {name}")
-            )
+            results.append(GateResult(ok=False, reason=f"Unknown gate: {name}"))
             continue
         results.append(gate(ctx, arg))
     return results

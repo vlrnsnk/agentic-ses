@@ -28,6 +28,7 @@ class RunState(BaseModel):
     cost_usd: float = 0.0
     safe_stop: str | None = None
     paused: str | None = None
+
     def save(self, path: Path) -> None:
         """Save state atomically using tmp + os.replace."""
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -69,9 +69,7 @@ def test_json_valid_fail_missing(tmp_path: Path):
 
 def test_no_open_questions_pass_empty(tmp_path: Path):
     ctx = make_context(tmp_path)
-    (tmp_path / "requirements.json").write_text(
-        json.dumps({"problem": "x", "open_questions": []})
-    )
+    (tmp_path / "requirements.json").write_text(json.dumps({"problem": "x", "open_questions": []}))
     result = GATES["no_open_questions"](ctx, "requirements.json")
     assert result.ok is True
     assert "No open questions" in result.reason
@@ -144,27 +142,21 @@ def test_no_high_findings_pass_empty(tmp_path: Path):
 
 def test_no_high_findings_pass_only_low(tmp_path: Path):
     ctx = make_context(tmp_path)
-    (tmp_path / "findings.json").write_text(
-        json.dumps([{"severity": "low", "rule": "rule1"}])
-    )
+    (tmp_path / "findings.json").write_text(json.dumps([{"severity": "low", "rule": "rule1"}]))
     result = GATES["no_high_findings"](ctx, "findings.json")
     assert result.ok is True
 
 
 def test_no_high_findings_pass_medium(tmp_path: Path):
     ctx = make_context(tmp_path)
-    (tmp_path / "findings.json").write_text(
-        json.dumps([{"severity": "medium", "rule": "rule1"}])
-    )
+    (tmp_path / "findings.json").write_text(json.dumps([{"severity": "medium", "rule": "rule1"}]))
     result = GATES["no_high_findings"](ctx, "findings.json")
     assert result.ok is True
 
 
 def test_no_high_findings_fail_high(tmp_path: Path):
     ctx = make_context(tmp_path)
-    (tmp_path / "findings.json").write_text(
-        json.dumps([{"severity": "high", "rule": "rule1"}])
-    )
+    (tmp_path / "findings.json").write_text(json.dumps([{"severity": "high", "rule": "rule1"}]))
     result = GATES["no_high_findings"](ctx, "findings.json")
     assert result.ok is False
     assert "high" in result.reason.lower()
@@ -172,9 +164,7 @@ def test_no_high_findings_fail_high(tmp_path: Path):
 
 def test_no_high_findings_fail_critical(tmp_path: Path):
     ctx = make_context(tmp_path)
-    (tmp_path / "findings.json").write_text(
-        json.dumps([{"severity": "critical", "rule": "rule1"}])
-    )
+    (tmp_path / "findings.json").write_text(json.dumps([{"severity": "critical", "rule": "rule1"}]))
     result = GATES["no_high_findings"](ctx, "findings.json")
     assert result.ok is False
     assert "critical" in result.reason.lower()

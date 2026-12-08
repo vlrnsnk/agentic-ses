@@ -7,7 +7,7 @@
 - [x] Step 1.4 State and lineage
 - [x] Step 1.5 Gates
 - [x] Step 1.6 Policy
-- [ ] Step 1.7 Approvals
+- [x] Step 1.7 Approvals
 - [ ] Step 1.8 Workspace
 - [ ] Step 1.9 Engine: single node
 - [ ] Step 1.10 Engine: sequential DAG
