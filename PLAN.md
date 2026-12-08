@@ -16,7 +16,7 @@
 - [x] Step 1.13 Approvals and pause in engine
 - [x] Step 1.14 Dynamic re-planning
 - [x] Step 1.15 Parallel layers
-- [ ] Step 1.16 Metrics
+- [x] Step 1.16 Metrics
 - [ ] Step 2.1 LLM clients
 - [ ] Step 2.2 Record/replay
 - [ ] Step 2.3 Structured output
