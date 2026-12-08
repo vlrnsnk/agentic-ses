@@ -9,7 +9,7 @@
 - [x] Step 1.6 Policy
 - [x] Step 1.7 Approvals
 - [x] Step 1.8 Workspace
-- [ ] Step 1.9 Engine: single node
+- [x] Step 1.9 Engine: single node
 - [ ] Step 1.10 Engine: sequential DAG
 - [ ] Step 1.11 Retries and safe-stop
 - [ ] Step 1.12 Rollback in engine
