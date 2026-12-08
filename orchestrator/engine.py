@@ -124,12 +124,12 @@ class Engine:
         return True
 
     async def _run_handler_with_retry(
-        self, node_id: str, spec: NodeSpec, ctx: RunContext
-    ) -> tuple[bool, NodeResult | None]:
+        self, node_id: str, spec: NodeSpec, ctx: RunContext, is_mutating: bool
+    ) -> bool:
         """Run handler with retry logic.
 
         Returns:
-            (success, result): True if handler completed, False if retries
+            True if handler completed successfully, False if retries
             exhausted or policy error.
         """
         node_state = self._state.nodes[node_id]
@@ -144,13 +144,30 @@ class Engine:
             )
             node_state.status = Status.FAILED
             self._save_state()
-            return False, None
+            return False
 
         while True:
+            # Create checkpoint for mutating nodes before each handler attempt
+            checkpoint_sha: str | None = None
+            if is_mutating:
+                attempt_num = node_state.attempts + 1
+                checkpoint_sha = self._workspace.checkpoint(
+                    f"before {node_id} attempt {attempt_num}"
+                )
+
             try:
                 result: NodeResult = await handler(ctx)
             except PolicyError as e:
                 # PolicyError triggers immediate safe-stop, no retry
+                # Rollback if we have a checkpoint for a mutating node
+                if checkpoint_sha is not None:
+                    self._workspace.rollback(checkpoint_sha)
+                    self._audit.append(
+                        run_id=self._run_id,
+                        node=node_id,
+                        decision="rollback",
+                        detail="Policy violation triggered rollback",
+                    )
                 self._audit.append(
                     run_id=self._run_id,
                     node=node_id,
@@ -160,9 +177,18 @@ class Engine:
                 self._trigger_safe_stop(f"Policy violation: {e.violation.detail}", node_id)
                 node_state.status = Status.FAILED
                 self._save_state()
-                return False, None
+                return False
             except Exception as e:
-                # Handler exception - check if we can retry
+                # Handler exception - rollback if we have a checkpoint before retry/fail
+                if checkpoint_sha is not None:
+                    self._workspace.rollback(checkpoint_sha)
+                    self._audit.append(
+                        run_id=self._run_id,
+                        node=node_id,
+                        decision="rollback",
+                        detail=f"Handler exception: {e}",
+                    )
+                # Check if we can retry
                 if node_state.attempts < spec.max_retries:
                     node_state.attempts += 1
                     self._audit.append(
@@ -182,11 +208,20 @@ class Engine:
                     self._trigger_safe_stop(f"retries exhausted: {node_id}", node_id)
                     node_state.status = Status.FAILED
                     self._save_state()
-                    return False, None
+                    return False
 
             # Handler succeeded - run exit gates
             if not await self._run_gates(ctx, spec.exit_gates):
-                # Exit gate failed - check if we can retry
+                # Exit gate failed - rollback if we have a checkpoint before retry/fail
+                if checkpoint_sha is not None:
+                    self._workspace.rollback(checkpoint_sha)
+                    self._audit.append(
+                        run_id=self._run_id,
+                        node=node_id,
+                        decision="rollback",
+                        detail="Exit gate failed, rolled back to checkpoint",
+                    )
+                # Check if we can retry
                 if node_state.attempts < spec.max_retries:
                     node_state.attempts += 1
                     self._audit.append(
@@ -205,13 +240,13 @@ class Engine:
                     self._trigger_safe_stop(f"retries exhausted: {node_id}", node_id)
                     node_state.status = Status.FAILED
                     self._save_state()
-                    return False, None
+                    return False
 
             # Check for pause from exit gates
             if self._state.paused:
                 node_state.status = Status.AWAITING_APPROVAL
                 self._save_state()
-                return False, result
+                return False
 
             # Success - record artifacts, lineage, cost
             for artifact in result.artifacts:
@@ -248,10 +283,19 @@ class Engine:
             # Check cost cap after adding cost
             cost_violation = check_cost(self._state.cost_usd, self._cost_cap_usd)
             if cost_violation:
+                # Cost cap exceeded - rollback if we have a checkpoint
+                if checkpoint_sha is not None:
+                    self._workspace.rollback(checkpoint_sha)
+                    self._audit.append(
+                        run_id=self._run_id,
+                        node=node_id,
+                        decision="rollback",
+                        detail="Cost cap exceeded, rolled back to checkpoint",
+                    )
                 self._trigger_safe_stop(cost_violation.detail, node_id)
                 node_state.status = Status.FAILED
                 self._save_state()
-                return False, None
+                return False
 
             # Success
             node_state.status = Status.DONE
@@ -264,7 +308,7 @@ class Engine:
                 cost_usd=result.cost_usd,
             )
             self._save_state()
-            return True, result
+            return True
 
     async def run_node(self, node_id: str) -> bool:
         """Execute a single node with retries and safe-stop.
@@ -317,8 +361,8 @@ class Engine:
             self._save_state()
             return False
 
-        # Run handler with retry logic
-        success, _ = await self._run_handler_with_retry(node_id, spec, ctx)
+        # Run handler with retry logic (checkpoint created inside for mutating nodes)
+        success = await self._run_handler_with_retry(node_id, spec, ctx, spec.mutates)
         return success
 
     async def run(self) -> RunState:

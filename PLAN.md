@@ -12,7 +12,7 @@
 - [x] Step 1.9 Engine: single node
 - [x] Step 1.10 Engine: sequential DAG
 - [x] Step 1.11 Retries and safe-stop
-- [ ] Step 1.12 Rollback in engine
+- [x] Step 1.12 Rollback in engine
 - [ ] Step 1.13 Approvals and pause in engine
 - [ ] Step 1.14 Dynamic re-planning
 - [ ] Step 1.15 Parallel layers
