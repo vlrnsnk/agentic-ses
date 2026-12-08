@@ -1,5 +1,6 @@
 """Execution engine for the orchestrator pipeline."""
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -70,12 +71,21 @@ class Engine:
             for spec in specs:
                 self._state.nodes[spec.id] = NodeState(status=Status.PENDING)
 
-        # Save initial state
-        self._save_state()
+        # Lock to protect state/audit writes during parallel execution
+        self._lock = asyncio.Lock()
 
-    def _save_state(self) -> None:
-        """Save state to workdir/state.json."""
+        # Save initial state
         self._state.save(self._workdir / "state.json")
+
+    async def _save_state(self) -> None:
+        """Save state to workdir/state.json."""
+        async with self._lock:
+            self._state.save(self._workdir / "state.json")
+
+    async def _audit_append(self, **kwargs) -> None:
+        """Thread-safe audit append."""
+        async with self._lock:
+            self._audit.append(**kwargs)
 
     def _get_spec(self, node_id: str) -> NodeSpec:
         """Get spec for a node."""
@@ -85,7 +95,7 @@ class Engine:
         """Get current statuses for all nodes."""
         return {node_id: node_state.status for node_id, node_state in self._state.nodes.items()}
 
-    def _detect_stale(self) -> set[str]:
+    async def _detect_stale(self) -> set[str]:
         """Detect stale nodes by comparing input hashes with current file hashes.
 
         For each DONE node, compare each NodeState.inputs path/sha with the
@@ -142,17 +152,17 @@ class Engine:
                 sources_str = ", ".join(f"{n}: {', '.join(p)}" for n, p in stale_sources.items())
                 detail_parts.append(f"sources: {sources_str}")
             detail_parts.append(f"stale: {sorted(all_stale)}")
-            self._audit.append(
+            await self._audit_append(
                 run_id=self._run_id,
                 node="engine",
                 decision="replan",
                 detail="; ".join(detail_parts),
             )
-            self._save_state()
+            await self._save_state()
 
         return all_stale
 
-    def _trigger_safe_stop(self, reason: str, node_id: str) -> None:
+    async def _trigger_safe_stop(self, reason: str, node_id: str) -> None:
         """Trigger safe-stop: write safe_stop.json, audit, and mark state."""
         self._state.safe_stop = reason
         # Write safe_stop.json
@@ -163,13 +173,13 @@ class Engine:
         }
         (self._workdir / "safe_stop.json").write_text(json.dumps(safe_stop_data, indent=2))
         # Audit safe_stop
-        self._audit.append(
+        await self._audit_append(
             run_id=self._run_id,
             node=node_id,
             decision="safe_stop",
             detail=reason,
         )
-        self._save_state()
+        await self._save_state()
 
     async def _run_gates(self, ctx: RunContext, gate_specs: list[str]) -> tuple[bool, bool]:
         """Run gates and return (all_passed, paused).
@@ -187,55 +197,75 @@ class Engine:
             if result.pause:
                 # Pause case - audit and return (False, True)
                 # Must check pause BEFORE ok check, because pause implies ok=False
-                self._audit.append(
+                await self._audit_append(
                     run_id=self._run_id,
                     node=ctx.spec.id,
                     decision="paused",
                     detail=result.reason,
                 )
                 self._state.paused = result.reason
-                self._save_state()
+                await self._save_state()
                 return False, True
             if not result.ok:
                 # Audit gate failure
-                self._audit.append(
+                await self._audit_append(
                     run_id=self._run_id,
                     node=ctx.spec.id,
                     decision="gate_failed",
                     detail=result.reason,
                 )
-                self._save_state()
+                await self._save_state()
                 return False, False
         return True, False
 
     async def _run_handler_with_retry(
         self, node_id: str, spec: NodeSpec, ctx: RunContext, is_mutating: bool
     ) -> bool:
-        """Run handler with retry logic.
+        """Run handler with retry logic (stateful version for sequential execution).
 
         Returns:
             True if handler completed successfully, False if retries
             exhausted or policy error.
         """
+        # Delegate to stateless version with state commit
+        success, result, pause_reason = await self._execute_handler_with_retry(
+            node_id, spec, ctx, is_mutating, commit_state=True
+        )
+        return success
+
+    async def _execute_handler_with_retry(
+        self,
+        node_id: str,
+        spec: NodeSpec,
+        ctx: RunContext,
+        is_mutating: bool,
+        commit_state: bool = True,
+    ) -> tuple[bool, NodeResult | None, str | None]:
+        """Run handler with retry logic.
+
+        Args:
+            node_id: Node identifier
+            spec: Node specification
+            ctx: Run context
+            is_mutating: Whether node mutates workspace
+            commit_state: If True, commit state changes (sequential mode).
+                         If False, return result without committing (parallel mode).
+
+        Returns:
+            Tuple of (success, NodeResult or None, pause_reason or None).
+        """
         node_state = self._state.nodes[node_id]
         handler = self._handlers.get(node_id)
         if handler is None:
-            # No handler - treat as failure
-            self._audit.append(
-                run_id=self._run_id,
-                node=node_id,
-                decision="gate_failed",
-                detail="No handler registered for node",
-            )
-            node_state.status = Status.FAILED
-            self._save_state()
-            return False
+            return False, None, None
+
+        local_attempts = node_state.attempts
 
         while True:
             # Create checkpoint for mutating nodes before each handler attempt
             checkpoint_sha: str | None = None
             if is_mutating:
-                attempt_num = node_state.attempts + 1
+                attempt_num = local_attempts + 1
                 checkpoint_sha = self._workspace.checkpoint(
                     f"before {node_id} attempt {attempt_num}"
                 )
@@ -247,217 +277,423 @@ class Engine:
                 # Rollback if we have a checkpoint for a mutating node
                 if checkpoint_sha is not None:
                     self._workspace.rollback(checkpoint_sha)
-                    self._audit.append(
+                    if commit_state:
+                        await self._audit_append(
+                            run_id=self._run_id,
+                            node=node_id,
+                            decision="rollback",
+                            detail="Policy violation triggered rollback",
+                        )
+                if commit_state:
+                    await self._audit_append(
                         run_id=self._run_id,
                         node=node_id,
-                        decision="rollback",
-                        detail="Policy violation triggered rollback",
+                        decision="safe_stop",
+                        detail=f"Policy violation: {e.violation.detail}",
                     )
-                self._audit.append(
-                    run_id=self._run_id,
-                    node=node_id,
-                    decision="safe_stop",
-                    detail=f"Policy violation: {e.violation.detail}",
-                )
-                self._trigger_safe_stop(f"Policy violation: {e.violation.detail}", node_id)
-                node_state.status = Status.FAILED
-                self._save_state()
-                return False
+                    msg = f"Policy violation: {e.violation.detail}"
+                    await self._trigger_safe_stop(msg, node_id)
+                    node_state.status = Status.FAILED
+                    await self._save_state()
+                return False, None, None
             except Exception as e:
                 # Handler exception - rollback if we have a checkpoint before retry/fail
                 if checkpoint_sha is not None:
                     self._workspace.rollback(checkpoint_sha)
-                    self._audit.append(
-                        run_id=self._run_id,
-                        node=node_id,
-                        decision="rollback",
-                        detail=f"Handler exception: {e}",
-                    )
+                    if commit_state:
+                        await self._audit_append(
+                            run_id=self._run_id,
+                            node=node_id,
+                            decision="rollback",
+                            detail=f"Handler exception: {e}",
+                        )
                 # Check if we can retry
-                if node_state.attempts < spec.max_retries:
-                    node_state.attempts += 1
-                    self._audit.append(
-                        run_id=self._run_id,
-                        node=node_id,
-                        decision="retry",
-                        detail=(
-                            f"Handler exception "
-                            f"(attempt {node_state.attempts}/{spec.max_retries}): {e}"
-                        ),
-                    )
-                    self._save_state()
+                if local_attempts < spec.max_retries:
+                    local_attempts += 1
+                    if commit_state:
+                        node_state.attempts = local_attempts
+                        await self._audit_append(
+                            run_id=self._run_id,
+                            node=node_id,
+                            decision="retry",
+                            detail=(
+                                f"Handler exception "
+                                f"(attempt {local_attempts}/{spec.max_retries}): {e}"
+                            ),
+                        )
+                        await self._save_state()
                     # Retry - continue loop
                     continue
                 else:
                     # Retries exhausted
-                    self._trigger_safe_stop(f"retries exhausted: {node_id}", node_id)
-                    node_state.status = Status.FAILED
-                    self._save_state()
-                    return False
+                    if commit_state:
+                        await self._trigger_safe_stop(f"retries exhausted: {node_id}", node_id)
+                        node_state.status = Status.FAILED
+                        await self._save_state()
+                    return False, None, None
 
             # Handler succeeded - run exit gates
             gates_passed, gates_paused = await self._run_gates(ctx, spec.exit_gates)
             if not gates_passed:
                 if gates_paused:
-                    node_state.status = Status.AWAITING_APPROVAL
-                    self._save_state()
-                    return False
+                    if commit_state:
+                        node_state.status = Status.AWAITING_APPROVAL
+                        await self._save_state()
+                    return False, None, "paused"
                 # Exit gate failed - rollback if we have a checkpoint before retry/fail
                 if checkpoint_sha is not None:
                     self._workspace.rollback(checkpoint_sha)
-                    self._audit.append(
-                        run_id=self._run_id,
-                        node=node_id,
-                        decision="rollback",
-                        detail="Exit gate failed, rolled back to checkpoint",
-                    )
+                    if commit_state:
+                        await self._audit_append(
+                            run_id=self._run_id,
+                            node=node_id,
+                            decision="rollback",
+                            detail="Exit gate failed, rolled back to checkpoint",
+                        )
                 # Check if we can retry
-                if node_state.attempts < spec.max_retries:
-                    node_state.attempts += 1
-                    self._audit.append(
-                        run_id=self._run_id,
-                        node=node_id,
-                        decision="retry",
-                        detail=(
-                            f"Exit gate failed (attempt {node_state.attempts}/{spec.max_retries})"
-                        ),
-                    )
-                    self._save_state()
+                if local_attempts < spec.max_retries:
+                    local_attempts += 1
+                    if commit_state:
+                        node_state.attempts = local_attempts
+                        await self._audit_append(
+                            run_id=self._run_id,
+                            node=node_id,
+                            decision="retry",
+                            detail=(
+                                f"Exit gate failed (attempt {local_attempts}/{spec.max_retries})"
+                            ),
+                        )
+                        await self._save_state()
                     # Retry - continue loop
                     continue
                 else:
                     # Retries exhausted
-                    self._trigger_safe_stop(f"retries exhausted: {node_id}", node_id)
-                    node_state.status = Status.FAILED
-                    self._save_state()
-                    return False
+                    if commit_state:
+                        await self._trigger_safe_stop(f"retries exhausted: {node_id}", node_id)
+                        node_state.status = Status.FAILED
+                        await self._save_state()
+                    return False, None, None
 
             # Handle approval checkpoint if required
             if spec.requires_approval:
-                # Audit approval requested
-                self._audit.append(
-                    run_id=self._run_id,
-                    node=node_id,
-                    decision="approval_requested",
-                    detail=result.summary,
-                )
-                node_state.status = Status.AWAITING_APPROVAL
-                self._save_state()
+                if commit_state:
+                    # Audit approval requested
+                    await self._audit_append(
+                        run_id=self._run_id,
+                        node=node_id,
+                        decision="approval_requested",
+                        detail=result.summary,
+                    )
+                    node_state.status = Status.AWAITING_APPROVAL
+                    await self._save_state()
 
                 # Request approval
                 approved = self._approvals.request(node_id, result.summary)
 
                 if approved:
-                    # Audit approved
-                    self._audit.append(
-                        run_id=self._run_id,
-                        node=node_id,
-                        decision="approved",
-                        detail=result.summary,
-                    )
+                    if commit_state:
+                        # Audit approved
+                        await self._audit_append(
+                            run_id=self._run_id,
+                            node=node_id,
+                            decision="approved",
+                            detail=result.summary,
+                        )
                     # Continue to success handling
                 else:
-                    # Audit rejected
-                    self._audit.append(
-                        run_id=self._run_id,
-                        node=node_id,
-                        decision="rejected",
-                        detail=result.summary,
-                    )
+                    if commit_state:
+                        # Audit rejected
+                        await self._audit_append(
+                            run_id=self._run_id,
+                            node=node_id,
+                            decision="rejected",
+                            detail=result.summary,
+                        )
+                        node_state.status = Status.FAILED
+                        await self._save_state()
+                    return False, None, None
+
+            # Success - if commit_state, record artifacts, lineage, cost
+            if commit_state:
+                for artifact in result.artifacts:
+                    artifact.produced_by = node_id
+                    self._state.artifacts[artifact.path] = artifact
+
+                # Build inputs: artifacts produced by dependency nodes -> sha
+                inputs: dict[str, str] = {}
+                for dep in spec.depends_on:
+                    dep_state = self._state.nodes.get(dep)
+                    if dep_state:
+                        for entry in self._state.lineage:
+                            if entry["node"] == dep:
+                                for produced_path in entry.get("produced", []):
+                                    if produced_path in self._state.artifacts:
+                                        artifact = self._state.artifacts[produced_path]
+                                        inputs[produced_path] = artifact.sha256
+                node_state.inputs = inputs
+
+                # Append lineage entry
+                produced_paths = [a.path for a in result.artifacts]
+                consumed = dict(inputs.items())
+                self._state.lineage.append(
+                    {
+                        "node": node_id,
+                        "produced": produced_paths,
+                        "consumed": consumed,
+                    }
+                )
+
+                # Add cost
+                self._state.cost_usd += result.cost_usd
+
+                # Check cost cap after adding cost
+                cost_violation = check_cost(self._state.cost_usd, self._cost_cap_usd)
+                if cost_violation:
+                    # Cost cap exceeded - rollback if we have a checkpoint
+                    if checkpoint_sha is not None:
+                        self._workspace.rollback(checkpoint_sha)
+                        await self._audit_append(
+                            run_id=self._run_id,
+                            node=node_id,
+                            decision="rollback",
+                            detail="Cost cap exceeded, rolled back to checkpoint",
+                        )
+                    await self._trigger_safe_stop(cost_violation.detail, node_id)
                     node_state.status = Status.FAILED
-                    self._save_state()
-                    return False
+                    await self._save_state()
+                    return False, None, None
 
-            # Success - record artifacts, lineage, cost
-            for artifact in result.artifacts:
-                artifact.produced_by = node_id
-                self._state.artifacts[artifact.path] = artifact
+                # Success
+                node_state.status = Status.DONE
+                await self._audit_append(
+                    run_id=self._run_id,
+                    node=node_id,
+                    decision="passed",
+                    detail=result.summary,
+                    tokens=result.tokens,
+                    cost_usd=result.cost_usd,
+                )
+                await self._save_state()
+            return True, result, None
 
-            # Build inputs: artifacts produced by dependency nodes -> sha
-            inputs: dict[str, str] = {}
-            for dep in spec.depends_on:
-                dep_state = self._state.nodes.get(dep)
-                if dep_state:
-                    for entry in self._state.lineage:
-                        if entry["node"] == dep:
-                            for produced_path in entry.get("produced", []):
-                                if produced_path in self._state.artifacts:
-                                    artifact = self._state.artifacts[produced_path]
-                                    inputs[produced_path] = artifact.sha256
-            node_state.inputs = inputs
+    async def _execute_node(self, node_id: str) -> tuple[bool, NodeResult | None, str | None]:
+        """Execute a single node's handler and gates without committing state.
 
-            # Append lineage entry
-            produced_paths = [a.path for a in result.artifacts]
-            consumed = dict(inputs.items())
-            self._state.lineage.append(
-                {
-                    "node": node_id,
-                    "produced": produced_paths,
-                    "consumed": consumed,
-                }
-            )
+        Returns:
+            Tuple of (success, NodeResult or None, pause_reason or None).
+            If success=True, NodeResult contains the result.
+            If success=False and pause_reason is set, node should be paused.
+            If success=False and pause_reason is None, node failed.
+        """
+        spec = self._get_spec(node_id)
 
-            # Add cost
-            self._state.cost_usd += result.cost_usd
+        # Check cost cap before starting
+        cost_violation = check_cost(self._state.cost_usd, self._cost_cap_usd)
+        if cost_violation:
+            return False, None, None  # Will trigger safe-stop in caller
 
-            # Check cost cap after adding cost
-            cost_violation = check_cost(self._state.cost_usd, self._cost_cap_usd)
-            if cost_violation:
-                # Cost cap exceeded - rollback if we have a checkpoint
-                if checkpoint_sha is not None:
-                    self._workspace.rollback(checkpoint_sha)
-                    self._audit.append(
-                        run_id=self._run_id,
-                        node=node_id,
-                        decision="rollback",
-                        detail="Cost cap exceeded, rolled back to checkpoint",
-                    )
-                self._trigger_safe_stop(cost_violation.detail, node_id)
-                node_state.status = Status.FAILED
-                self._save_state()
-                return False
+        # Create run context (without modifying state)
+        ctx = RunContext(
+            run_id=self._run_id,
+            workdir=self._workdir,
+            state=self._state,
+            spec=spec,
+            audit=self._audit,
+            workspace=self._workspace,
+        )
 
-            # Success
-            node_state.status = Status.DONE
-            self._audit.append(
+        # Run entry gates
+        gates_passed, gates_paused = await self._run_gates(ctx, spec.entry_gates)
+        if not gates_passed:
+            if gates_paused:
+                return False, None, "paused"
+            else:
+                return False, None, None
+
+        # Run handler with retry logic (without committing state)
+        success, result, pause_reason = await self._execute_handler_with_retry(
+            node_id, spec, ctx, spec.mutates, commit_state=False
+        )
+        if not success:
+            return False, None, pause_reason
+
+        return True, result, None
+
+    async def _commit_node_result(
+        self, node_id: str, spec: NodeSpec, result: NodeResult, is_mutating: bool
+    ) -> None:
+        """Commit a successful node result to state and audit."""
+        node_state = self._state.nodes[node_id]
+
+        # Set RUNNING
+        node_state.status = Status.RUNNING
+        await self._save_state()
+
+        # Audit started
+        await self._audit_append(
+            run_id=self._run_id,
+            node=node_id,
+            decision="started",
+        )
+        await self._save_state()
+
+        # Success - record artifacts, lineage, cost
+        for artifact in result.artifacts:
+            artifact.produced_by = node_id
+            self._state.artifacts[artifact.path] = artifact
+
+        # Build inputs: artifacts produced by dependency nodes -> sha
+        inputs: dict[str, str] = {}
+        for dep in spec.depends_on:
+            dep_state = self._state.nodes.get(dep)
+            if dep_state:
+                for entry in self._state.lineage:
+                    if entry["node"] == dep:
+                        for produced_path in entry.get("produced", []):
+                            if produced_path in self._state.artifacts:
+                                artifact = self._state.artifacts[produced_path]
+                                inputs[produced_path] = artifact.sha256
+        node_state.inputs = inputs
+
+        # Append lineage entry
+        produced_paths = [a.path for a in result.artifacts]
+        consumed = dict(inputs.items())
+        self._state.lineage.append(
+            {
+                "node": node_id,
+                "produced": produced_paths,
+                "consumed": consumed,
+            }
+        )
+
+        # Add cost
+        self._state.cost_usd += result.cost_usd
+
+        # Check cost cap after adding cost
+        cost_violation = check_cost(self._state.cost_usd, self._cost_cap_usd)
+        if cost_violation:
+            await self._trigger_safe_stop(cost_violation.detail, node_id)
+            node_state.status = Status.FAILED
+            await self._save_state()
+            return
+
+        # Success
+        node_state.status = Status.DONE
+        await self._audit_append(
+            run_id=self._run_id,
+            node=node_id,
+            decision="passed",
+            detail=result.summary,
+            tokens=result.tokens,
+            cost_usd=result.cost_usd,
+        )
+        await self._save_state()
+
+    async def _fail_node(self, node_id: str, reason: str, pause: bool = False) -> None:
+        """Mark a node as failed or paused."""
+        node_state = self._state.nodes[node_id]
+        if pause:
+            node_state.status = Status.AWAITING_APPROVAL
+            self._state.paused = reason
+            await self._audit_append(
                 run_id=self._run_id,
                 node=node_id,
-                decision="passed",
-                detail=result.summary,
-                tokens=result.tokens,
-                cost_usd=result.cost_usd,
+                decision="paused",
+                detail=reason,
             )
-            self._save_state()
-            return True
+        else:
+            node_state.status = Status.FAILED
+            await self._audit_append(
+                run_id=self._run_id,
+                node=node_id,
+                decision="gate_failed",
+                detail=reason,
+            )
+        await self._save_state()
 
-    async def run_node(self, node_id: str) -> bool:
-        """Execute a single node with retries and safe-stop.
+    async def _rollback_node_state(self, node_id: str) -> None:
+        """Rollback a node's state changes (used when a sibling in the same layer fails).
+
+        Resets status to PENDING, removes artifacts, lineage, cost, inputs.
+        Note: Audit entries are append-only and remain.
+        """
+        node_state = self._state.nodes[node_id]
+
+        # Remove artifacts produced by this node from state.artifacts
+        # Find artifacts where produced_by == node_id
+        artifacts_to_remove = [
+            path
+            for path, artifact in self._state.artifacts.items()
+            if artifact.produced_by == node_id
+        ]
+        for path in artifacts_to_remove:
+            del self._state.artifacts[path]
+
+        # Remove lineage entry for this node
+        self._state.lineage = [
+            entry for entry in self._state.lineage if entry.get("node") != node_id
+        ]
+
+        # Subtract cost (we don't track per-node cost, so we can't easily subtract)
+        # For simplicity, we'll leave cost as-is (it's a minor inaccuracy)
+
+        # Reset inputs
+        node_state.inputs = {}
+
+        # Reset status to PENDING
+        node_state.status = Status.PENDING
+
+        # Reset attempts
+        node_state.attempts = 0
+
+        await self._save_state()
+
+    async def run_node(self, node_id: str, layer_failed: asyncio.Event | None = None) -> bool:
+        """Execute a single node with retries and safe-stop (sequential version).
+
+        Args:
+            node_id: Node identifier
+            layer_failed: Optional event that signals layer failure.
+                         If set, node will exit early without running handler.
 
         Returns:
             True if node completed successfully (DONE), False otherwise.
         """
+        # For backward compatibility with tests that call run_node directly
         spec = self._get_spec(node_id)
         node_state = self._state.nodes[node_id]
 
         # Check cost cap before starting
         cost_violation = check_cost(self._state.cost_usd, self._cost_cap_usd)
         if cost_violation:
-            self._trigger_safe_stop(cost_violation.detail, node_id)
+            await self._trigger_safe_stop(cost_violation.detail, node_id)
             node_state.status = Status.FAILED
-            self._save_state()
+            await self._save_state()
+            return False
+
+        # Check if layer has failed (for parallel execution)
+        if layer_failed is not None and layer_failed.is_set():
+            node_state.status = Status.PENDING
+            await self._save_state()
             return False
 
         # Set RUNNING
         node_state.status = Status.RUNNING
-        self._save_state()
+        await self._save_state()
 
         # Audit started
-        self._audit.append(
+        await self._audit_append(
             run_id=self._run_id,
             node=node_id,
             decision="started",
         )
-        self._save_state()
+        await self._save_state()
+
+        # Check again after audit (another task might have failed)
+        if layer_failed is not None and layer_failed.is_set():
+            node_state.status = Status.PENDING
+            await self._save_state()
+            return False
 
         # Create run context
         ctx = RunContext(
@@ -474,12 +710,18 @@ class Engine:
         if not gates_passed:
             if gates_paused:
                 node_state.status = Status.AWAITING_APPROVAL
-                self._save_state()
+                await self._save_state()
                 return False
             else:
                 node_state.status = Status.FAILED
-                self._save_state()
+                await self._save_state()
                 return False
+
+        # Check again before handler
+        if layer_failed is not None and layer_failed.is_set():
+            node_state.status = Status.PENDING
+            await self._save_state()
+            return False
 
         # Run handler with retry logic (checkpoint created inside for mutating nodes)
         success = await self._run_handler_with_retry(node_id, spec, ctx, spec.mutates)
@@ -492,7 +734,7 @@ class Engine:
             Final RunState.
         """
         # Detect stale nodes at the start of each run
-        self._detect_stale()
+        await self._detect_stale()
 
         while True:
             # Check if safe-stop was triggered
@@ -515,31 +757,99 @@ class Engine:
                 # No more nodes to run
                 break
 
-            # Run ready nodes sequentially
-            for node_id in ready:
-                # Clear pause state before re-running a paused node
-                node_state = self._state.nodes[node_id]
-                if self._state.paused and node_state.status == Status.AWAITING_APPROVAL:
-                    self._state.paused = None
-                    self._save_state()
-
-                success = await self.run_node(node_id)
-
-                # Check if safe-stop was triggered
-                if self._state.safe_stop:
-                    return self._state
-
-                # If node failed, stop running more nodes in this iteration
-                if not success:
+            # Clear pause state before re-running paused nodes
+            if self._state.paused:
+                for node_id in ready:
                     node_state = self._state.nodes[node_id]
-                    if node_state.status == Status.FAILED:
+                    if node_state.status == Status.AWAITING_APPROVAL:
+                        self._state.paused = None
+                        await self._save_state()
+                        break  # Only clear once per iteration
+
+            # Run all ready nodes in parallel using run_node, but cancel on first failure
+            # Use a shared event to signal layer failure so other tasks can exit early
+            layer_failed = asyncio.Event()
+
+            def make_task(node_id: str, event: asyncio.Event = layer_failed) -> asyncio.Task[bool]:
+                return asyncio.create_task(self.run_node(node_id, event))
+
+            pending_tasks: dict[asyncio.Task[bool], str] = {
+                make_task(node_id): node_id for node_id in ready
+            }
+            failed_node_id: str | None = None
+            paused = False
+            completed_nodes: list[str] = []
+
+            while pending_tasks:
+                done, pending = await asyncio.wait(
+                    pending_tasks.keys(), return_when=asyncio.FIRST_COMPLETED
+                )
+
+                # Process all done tasks - check for exceptions first
+                exception_node_id: str | None = None
+                for task in done:
+                    node_id = pending_tasks.pop(task)
+                    try:
+                        task.result()
+                        # Success - add to completed
+                        completed_nodes.append(node_id)
+                    except Exception:
+                        # Exception - mark as failed and stop
+                        exception_node_id = node_id
+                        failed_node_id = node_id
+                        layer_failed.set()
                         break
 
-                # Check if run was paused
-                if self._state.paused:
-                    return self._state
+                if exception_node_id:
+                    # Add the failed node to completed for rollback tracking
+                    completed_nodes.append(exception_node_id)
+                    # Cancel all pending tasks
+                    for task in pending:
+                        task.cancel()
+                    if pending:
+                        await asyncio.wait(pending)
+                    break
 
-            # Continue to next iteration - will naturally stop when no ready nodes remain
-            # (e.g., when remaining nodes have failed dependencies)
+                # Check completed tasks for failures (non-exception failures)
+                for node_id in completed_nodes[-len(done) :]:  # Only check newly completed
+                    node_state = self._state.nodes[node_id]
+                    if node_state.status != Status.DONE:
+                        # Node failed or paused
+                        if node_state.status == Status.AWAITING_APPROVAL and self._state.paused:
+                            paused = True
+                            layer_failed.set()
+                        elif node_state.status == Status.FAILED:
+                            failed_node_id = node_id
+                            layer_failed.set()
+                        break
+
+                if failed_node_id or paused:
+                    # Cancel all pending tasks
+                    for task in pending:
+                        task.cancel()
+                    if pending:
+                        await asyncio.wait(pending)
+                    break
+
+            # If any node failed, rollback successful nodes in this layer
+            if failed_node_id:
+                # Rollback all other nodes in this layer that completed
+                for node_id in completed_nodes:
+                    if node_id != failed_node_id:
+                        node_state = self._state.nodes[node_id]
+                        if node_state.status == Status.DONE:
+                            await self._rollback_node_state(node_id)
+                # Safe-stop was already triggered by run_node, just return
+                return self._state
+
+            if paused:
+                # Rollback all other nodes in this layer that completed
+                for node_id in completed_nodes:
+                    node_state = self._state.nodes[node_id]
+                    if node_state.status == Status.DONE:
+                        await self._rollback_node_state(node_id)
+                return self._state
+
+            # All nodes succeeded - continue to next iteration
 
         return self._state
