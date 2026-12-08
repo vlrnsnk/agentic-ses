@@ -4,7 +4,7 @@
 - [x] Step 1.1 Hashing and models
 - [x] Step 1.2 Graph
 - [x] Step 1.3 Audit log
-- [ ] Step 1.4 State and lineage
+- [x] Step 1.4 State and lineage
 - [ ] Step 1.5 Gates
 - [ ] Step 1.6 Policy
 - [ ] Step 1.7 Approvals
