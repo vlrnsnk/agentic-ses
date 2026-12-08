@@ -20,7 +20,7 @@
 - [x] Step 2.1 LLM clients
 - [x] Step 2.2 Record/replay
 - [x] Step 2.3 Structured output
-- [ ] Step 2.4 Cost wiring
+- [x] Step 2.4 Cost wiring
 - [ ] Step 3.1 Agent base
 - [ ] Step 3.2 Requirements agent
 - [ ] Step 3.3 Design agent
