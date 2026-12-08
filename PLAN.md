@@ -25,8 +25,8 @@
 - [x] Step 3.2 Requirements agent
 - [x] Step 3.3 Design agent
 - [x] Step 3.4 Implement agent
-- [ ] Step 3.5 Test-plan, tests, docs agents
-- [ ] Step 3.6 Security review
+- [x] Step 3.5 Test-plan, tests, docs agents
+- [x] Step 3.6 Security review
 - [ ] Step 3.7 Codebase scan (brownfield)
 - [ ] Step 4.1 Pipeline
 - [ ] Step 4.2 Build runner
