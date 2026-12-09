@@ -30,7 +30,7 @@ class AnthropicClient:
         system: str,
         user: str,
         model: str,
-        max_tokens: int = 4000,
+        max_tokens: int = 16000,
     ) -> LLMResponse:
         response = await self._client.messages.create(
             model=model,
@@ -39,8 +39,13 @@ class AnthropicClient:
             max_tokens=max_tokens,
         )
 
-        # Extract text from response
-        text = "".join(block.text for block in response.content)
+        # Extract text from response - only from text blocks (ignore thinking blocks)
+        text_blocks = [
+            block for block in response.content if getattr(block, "type", None) == "text"
+        ]
+        if not text_blocks:
+            raise ValueError("model returned no text content")
+        text = "".join(block.text for block in text_blocks)
 
         # Calculate cost from usage
         input_tokens = response.usage.input_tokens

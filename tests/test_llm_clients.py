@@ -65,7 +65,7 @@ class TestAnthropicClient:
         mock_anthropic_class.return_value = mock_client
 
         mock_message = MagicMock()
-        mock_message.content = [MagicMock(text="Hello, world!")]
+        mock_message.content = [MagicMock(type="text", text="Hello, world!")]
         mock_message.usage = MagicMock(input_tokens=10, output_tokens=5)
         mock_client.messages.create = AsyncMock(return_value=mock_message)
 
@@ -87,7 +87,7 @@ class TestAnthropicClient:
         mock_anthropic_class.return_value = mock_client
 
         mock_message = MagicMock()
-        mock_message.content = [MagicMock(text="Test response")]
+        mock_message.content = [MagicMock(type="text", text="Test response")]
         mock_message.usage = MagicMock(input_tokens=1_000_000, output_tokens=1_000_000)
         mock_client.messages.create = AsyncMock(return_value=mock_message)
 
@@ -105,3 +105,61 @@ class TestAnthropicClient:
         """Missing ANTHROPIC_API_KEY raises an error."""
         with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
             AnthropicClient()
+
+    @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
+    @patch("orchestrator.llm.anthropic_client.AsyncAnthropic")
+    @pytest.mark.asyncio
+    async def test_complete_with_thinking_block_first(self, mock_anthropic_class):
+        """Thinking block followed by text block returns only the text."""
+        mock_client = AsyncMock()
+        mock_anthropic_class.return_value = mock_client
+
+        thinking_block = MagicMock(type="thinking")
+        text_block = MagicMock(type="text", text="Hello, world!")
+        mock_message = MagicMock()
+        mock_message.content = [thinking_block, text_block]
+        mock_message.usage = MagicMock(input_tokens=10, output_tokens=5)
+        mock_client.messages.create = AsyncMock(return_value=mock_message)
+
+        client = AnthropicClient()
+        resp = await client.complete(system="sys", user="user", model="claude-haiku-5-5")
+
+        assert resp.text == "Hello, world!"
+
+    @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
+    @patch("orchestrator.llm.anthropic_client.AsyncAnthropic")
+    @pytest.mark.asyncio
+    async def test_complete_with_multiple_text_blocks(self, mock_anthropic_class):
+        """Multiple text blocks are joined together."""
+        mock_client = AsyncMock()
+        mock_anthropic_class.return_value = mock_client
+
+        text_block1 = MagicMock(type="text", text="Hello, ")
+        text_block2 = MagicMock(type="text", text="world!")
+        mock_message = MagicMock()
+        mock_message.content = [text_block1, text_block2]
+        mock_message.usage = MagicMock(input_tokens=10, output_tokens=5)
+        mock_client.messages.create = AsyncMock(return_value=mock_message)
+
+        client = AnthropicClient()
+        resp = await client.complete(system="sys", user="user", model="claude-haiku-5-5")
+
+        assert resp.text == "Hello, world!"
+
+    @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
+    @patch("orchestrator.llm.anthropic_client.AsyncAnthropic")
+    @pytest.mark.asyncio
+    async def test_complete_with_only_thinking_block_raises(self, mock_anthropic_class):
+        """Only thinking blocks raises clear error."""
+        mock_client = AsyncMock()
+        mock_anthropic_class.return_value = mock_client
+
+        thinking_block = MagicMock(type="thinking")
+        mock_message = MagicMock()
+        mock_message.content = [thinking_block]
+        mock_message.usage = MagicMock(input_tokens=10, output_tokens=5)
+        mock_client.messages.create = AsyncMock(return_value=mock_message)
+
+        client = AnthropicClient()
+        with pytest.raises(ValueError, match="model returned no text content"):
+            await client.complete(system="sys", user="user", model="claude-haiku-5-5")
