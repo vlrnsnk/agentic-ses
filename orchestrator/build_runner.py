@@ -24,6 +24,7 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
             "ok": True,
             "skipped": True,
             "note": "build skipped",
+            "test_file_count": 0,
         }
         report_path = workdir / "test_report.json"
         report_path.write_text(json.dumps(report, indent=2))
@@ -42,6 +43,58 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
             summary="Test runner skipped (build skipped)",
         )
 
+    # Validate pom.xml has spring-boot-starter-test
+    pom_path = workdir / "pom.xml"
+    if not pom_path.exists():
+        report = {
+            "ok": False,
+            "skipped": False,
+            "error": "pom.xml not found",
+            "test_file_count": 0,
+        }
+        report_path = workdir / "test_report.json"
+        report_path.write_text(json.dumps(report, indent=2))
+
+        return NodeResult(
+            artifacts=[
+                {
+                    "path": "test_report.json",
+                    "sha256": _sha256_file(report_path),
+                    "produced_by": "tests",
+                }
+            ],
+            tokens=0,
+            cost_usd=0.0,
+            summary="Test runner error: pom.xml not found",
+        )
+
+    pom_content = pom_path.read_text(encoding="utf-8")
+    if "spring-boot-starter-test" not in pom_content:
+        report = {
+            "ok": False,
+            "skipped": False,
+            "error": "pom.xml missing required dependency: spring-boot-starter-test",
+            "test_file_count": 0,
+        }
+        report_path = workdir / "test_report.json"
+        report_path.write_text(json.dumps(report, indent=2))
+
+        return NodeResult(
+            artifacts=[
+                {
+                    "path": "test_report.json",
+                    "sha256": _sha256_file(report_path),
+                    "produced_by": "tests",
+                }
+            ],
+            tokens=0,
+            cost_usd=0.0,
+            summary="Test runner error: pom.xml missing spring-boot-starter-test",
+        )
+
+    # Count test files
+    test_file_count = _count_test_files(workdir)
+
     # Verify command is allowed
     cmd = ["mvn", "-q", "test"]
     cmd_str = " ".join(cmd)
@@ -51,6 +104,7 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
             "ok": False,
             "skipped": False,
             "error": f"Command blocked by policy: {violation.detail}",
+            "test_file_count": test_file_count,
         }
         report_path = workdir / "test_report.json"
         report_path.write_text(json.dumps(report, indent=2))
@@ -88,6 +142,7 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
         report = {
             "ok": ok,
             "skipped": False,
+            "test_file_count": test_file_count,
         }
         report_path = workdir / "test_report.json"
         report_path.write_text(json.dumps(report, indent=2))
@@ -118,6 +173,7 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
             "ok": False,
             "skipped": False,
             "error": "Test execution timed out after 300 seconds",
+            "test_file_count": test_file_count,
         }
         report_path = workdir / "test_report.json"
         report_path.write_text(json.dumps(report, indent=2))
@@ -141,6 +197,7 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
             "ok": False,
             "skipped": False,
             "error": str(e),
+            "test_file_count": test_file_count,
         }
         report_path = workdir / "test_report.json"
         report_path.write_text(json.dumps(report, indent=2))
@@ -157,6 +214,18 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
             cost_usd=0.0,
             summary=f"Test runner error: {e}",
         )
+
+
+def _count_test_files(workdir: Path) -> int:
+    """Count Java test files under src/test/java."""
+    test_dir = workdir / "src" / "test" / "java"
+    if not test_dir.exists():
+        return 0
+    # Use a set to avoid double-counting files matching both patterns
+    test_files = set()
+    test_files.update(test_dir.rglob("*Test.java"))
+    test_files.update(test_dir.rglob("*Tests.java"))
+    return len(test_files)
 
 
 def _sha256_file(path: Path) -> str:

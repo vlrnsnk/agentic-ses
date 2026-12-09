@@ -90,6 +90,43 @@ paths:
     (workdir / "design" / "openapi.yaml").write_text(openapi_yaml)
 
 
+def _write_test_inputs(workdir: Path):
+    """Write test-plan.md and src/main/java files for testing."""
+    test_plan = """# Test Plan
+
+## Strategy
+Unit, integration, contract tests.
+
+## Test Cases
+- POST /shorten
+- GET /{code}
+- GET /stats/{code}
+"""
+    (workdir / "test-plan.md").write_text(test_plan)
+
+    # Create src/main/java structure
+    src_dir = workdir / "src" / "main" / "java" / "com" / "example" / "urlshortener"
+    src_dir.mkdir(parents=True)
+
+    (src_dir / "LinkController.java").write_text(
+        "package com.example.urlshortener;\n\n"
+        "import org.springframework.web.bind.annotation.*;\n\n"
+        "@RestController\n"
+        "class LinkController {\n"
+        '    @PostMapping("/shorten")\n'
+        '    String shorten() { return "short"; }\n'
+        "}"
+    )
+    (src_dir / "LinkService.java").write_text(
+        "package com.example.urlshortener;\n\n"
+        "import org.springframework.stereotype.Service;\n\n"
+        "@Service\n"
+        "class LinkService {\n"
+        '    String createShortLink(String url) { return "short"; }\n'
+        "}"
+    )
+
+
 class TestTestPlanAgent:
     """Tests for the test_plan agent."""
 
@@ -212,6 +249,7 @@ class TestTestsAgent:
         with tempfile.TemporaryDirectory() as tmpdir:
             workdir = Path(tmpdir)
             _write_design_inputs(workdir)
+            _write_test_inputs(workdir)
 
             test_content = (
                 "package com.example.urlshortener;\n\n"
@@ -257,6 +295,7 @@ class TestTestsAgent:
         with tempfile.TemporaryDirectory() as tmpdir:
             workdir = Path(tmpdir)
             _write_design_inputs(workdir)
+            _write_test_inputs(workdir)
 
             fake_output = json.dumps(
                 {
@@ -289,11 +328,34 @@ class TestTestsAgent:
             assert f"{base}/LinkRepositoryTest.java" in artifact_paths
 
     @pytest.mark.asyncio
+    async def test_tests_agent_includes_test_plan_and_src_in_prompt(self):
+        """Tests agent prompt should include test-plan.md and src/main/java files."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            workdir = Path(tmpdir)
+            _write_design_inputs(workdir)
+            _write_test_inputs(workdir)
+
+            fake_output = json.dumps({"files": []})
+            llm = FakeClient([fake_output])
+
+            ctx = _make_context(workdir, llm, "tests")
+            agent = TestsAgent(llm)
+            user_prompt = agent.build_user_prompt(ctx)
+
+            # Check that test-plan is included
+            assert "Test Plan" in user_prompt
+            assert "POST /shorten" in user_prompt
+            # Check that src/main/java files are included
+            assert "LinkController" in user_prompt
+            assert "LinkService" in user_prompt
+
+    @pytest.mark.asyncio
     async def test_tests_agent_path_traversal_raises(self):
         """Tests agent should raise PolicyError for path traversal."""
         with tempfile.TemporaryDirectory() as tmpdir:
             workdir = Path(tmpdir)
             _write_design_inputs(workdir)
+            _write_test_inputs(workdir)
 
             fake_output = json.dumps(
                 {
@@ -422,7 +484,7 @@ class TestFileOutputAgentFactory:
         agent = TestsAgent()
         assert agent.name == "tests"
         assert agent.prompt_file == "tests.v1.md"
-        assert agent._inputs == ["design", "openapi"]
+        assert agent._inputs == ["design", "openapi", "test-plan", "src/main/java"]
         assert agent._output_dir == "src/test/java"
 
     def test_create_docs_agent(self):

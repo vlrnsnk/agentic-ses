@@ -5,6 +5,7 @@ from orchestrator.agents.design import DesignAgent
 from orchestrator.agents.generic import (
     DocsAgent,
     TestPlanAgent,
+    TestsAgent,
 )
 from orchestrator.agents.implement import ImplementAgent
 from orchestrator.agents.requirements import RequirementsAgent
@@ -77,6 +78,7 @@ def _build_tests_spec() -> NodeSpec:
         depends_on=["implement", "test_plan"],
         entry_gates=[],
         exit_gates=["tests_passed:test_report.json"],
+        mutates=True,
     )
 
 
@@ -111,16 +113,35 @@ def _build_release_spec() -> NodeSpec:
     )
 
 
-def _make_test_runner_handler() -> Handler:
-    """Create a test runner handler that runs mvn test."""
+def _make_tests_handler(llm: LLMClient | None) -> Handler:
+    """Create a tests handler that writes test files then runs mvn test."""
 
-    async def test_runner_handler(ctx: RunContext) -> NodeResult:
-        """Run tests using the build runner."""
-        # Check if skip_build is set in the context (could be passed via context)
-        # For now, always run the build (skip_build=False)
-        return await run_tests(ctx.workdir, skip_build=False)
+    async def handler(ctx: RunContext) -> NodeResult:
+        """Write test files using TestsAgent, then run mvn test."""
+        # First, generate test files
+        test_agent = TestsAgent(llm)
+        test_result = await test_agent.run(ctx)
 
-    return test_runner_handler
+        # Then run the build/test
+        # Check if skip_build is set via context (for testing)
+        skip_build = getattr(ctx, "skip_build", False)
+        build_result = await run_tests(ctx.workdir, skip_build=skip_build)
+
+        # Combine results
+        combined_artifacts = test_result.artifacts + build_result.artifacts
+        combined_tokens = test_result.tokens + build_result.tokens
+        combined_cost = test_result.cost_usd + build_result.cost_usd
+        test_file_count = len(test_result.artifacts)
+        combined_summary = f"Tests: wrote {test_file_count} file(s); {build_result.summary}"
+
+        return NodeResult(
+            artifacts=combined_artifacts,
+            tokens=combined_tokens,
+            cost_usd=combined_cost,
+            summary=combined_summary,
+        )
+
+    return handler
 
 
 def _make_requirements_handler(llm: LLMClient | None) -> Handler:
@@ -254,7 +275,7 @@ def build_pipeline(
         "design": _make_design_handler(llm),
         "implement": _make_implement_handler(llm),
         "test_plan": _make_test_plan_handler(llm),
-        "tests": _make_test_runner_handler(),  # Placeholder for Step 4.2
+        "tests": _make_tests_handler(llm),
         "docs": _make_docs_handler(llm),
         "security": _make_security_handler(llm),
         "release": _make_release_handler(llm),

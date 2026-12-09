@@ -67,7 +67,7 @@ class FileOutputAgent(Agent):
         parts = []
 
         for input_name in self._inputs:
-            # Try common extensions
+            # First try file inputs with common extensions
             input_path = None
             for ext in [".json", ".yaml", ".yml", ".md", ".txt"]:
                 candidate = workdir / f"{input_name}{ext}"
@@ -83,17 +83,33 @@ class FileOutputAgent(Agent):
                         input_path = candidate
                         break
 
-            if input_path is None:
-                raise FileNotFoundError(f"Input artifact not found: {input_name}")
-
-            content = input_path.read_text(encoding="utf-8")
-            try:
-                # Pretty-print JSON/YAML if possible
-                if input_path.suffix in [".json"]:
-                    parsed = json.loads(content)
-                    content = json.dumps(parsed, indent=2)
-            except json.JSONDecodeError:
-                pass  # Use raw text
+            if input_path is not None:
+                # Found as a file
+                content = input_path.read_text(encoding="utf-8")
+                try:
+                    # Pretty-print JSON/YAML if possible
+                    if input_path.suffix in [".json"]:
+                        parsed = json.loads(content)
+                        content = json.dumps(parsed, indent=2)
+                except json.JSONDecodeError:
+                    pass  # Use raw text
+            else:
+                # Check if it's a directory input (e.g., src/main/java)
+                dir_path = workdir / input_name
+                if dir_path.exists() and dir_path.is_dir():
+                    # Read all Java files in the directory
+                    java_files = list(dir_path.rglob("*.java"))
+                    if not java_files:
+                        content = f"(Directory {input_name} exists but contains no .java files)"
+                    else:
+                        file_contents = []
+                        for java_file in sorted(java_files):
+                            rel_path = java_file.relative_to(workdir)
+                            file_content = java_file.read_text(encoding="utf-8")
+                            file_contents.append(f"### {rel_path}\n\n```java\n{file_content}\n```")
+                        content = "\n\n".join(file_contents)
+                else:
+                    raise FileNotFoundError(f"Input artifact not found: {input_name}")
 
             parts.extend(
                 [
@@ -170,7 +186,7 @@ def TestsAgent(llm=None):  # noqa: N802
     return create_file_output_agent(
         name="tests",
         prompt_file="tests.v1.md",
-        inputs=["design", "openapi"],
+        inputs=["design", "openapi", "test-plan", "src/main/java"],
         output_dir="src/test/java",
         llm=llm,
     )

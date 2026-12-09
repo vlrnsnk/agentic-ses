@@ -600,14 +600,14 @@ class TestPipelineSpecProperties:
         impl_spec = next(s for s in specs if s.id == "implement")
         assert impl_spec.mutates is True
 
-    def test_only_implement_mutates(self):
-        """Only implement node has mutates=True."""
+    def test_implement_and_tests_mutate(self):
+        """Implement and tests nodes have mutates=True."""
         specs, _ = build_pipeline(brownfield=False, llm=None)
         for spec in specs:
-            if spec.id == "implement":
-                assert spec.mutates is True
+            if spec.id in ("implement", "tests"):
+                assert spec.mutates is True, f"{spec.id} should have mutates=True"
             else:
-                assert spec.mutates is False
+                assert spec.mutates is False, f"{spec.id} should have mutates=False"
 
     def test_release_requires_approval(self):
         """release node has requires_approval=True."""

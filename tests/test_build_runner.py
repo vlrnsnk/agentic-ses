@@ -37,12 +37,33 @@ class TestRunTests:
         assert report["ok"] is True
         assert report["skipped"] is True
         assert report["note"] == "build skipped"
+        assert report["test_file_count"] == 0
 
     @pytest.mark.asyncio
     async def test_run_tests_success(self, tmp_path: Path) -> None:
         """Test successful test run with mocked subprocess."""
         workdir = tmp_path / "workspace"
         workdir.mkdir(parents=True)
+
+        # Create pom.xml with spring-boot-starter-test
+        pom_content = """<?xml version="1.0" encoding="UTF-8"?>
+<project>
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>
+"""
+        (workdir / "pom.xml").write_text(pom_content)
+
+        # Create test files
+        test_dir = workdir / "src" / "test" / "java" / "com" / "example"
+        test_dir.mkdir(parents=True)
+        (test_dir / "LinkControllerTest.java").write_text("@Test class LinkControllerTest {}")
+        (test_dir / "LinkServiceTest.java").write_text("@Test class LinkServiceTest {}")
 
         # Mock subprocess.run to simulate successful mvn test
         mock_result = MagicMock()
@@ -70,6 +91,7 @@ class TestRunTests:
 
         assert report["ok"] is True
         assert report["skipped"] is False
+        assert report["test_file_count"] == 2
 
         # Check test_output.txt was written
         output_path = workdir / "test_output.txt"
@@ -82,6 +104,25 @@ class TestRunTests:
         """Test failed test run with mocked subprocess."""
         workdir = tmp_path / "workspace"
         workdir.mkdir(parents=True)
+
+        # Create pom.xml with spring-boot-starter-test
+        pom_content = """<?xml version="1.0" encoding="UTF-8"?>
+<project>
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>
+"""
+        (workdir / "pom.xml").write_text(pom_content)
+
+        # Create test file
+        test_dir = workdir / "src" / "test" / "java" / "com" / "example"
+        test_dir.mkdir(parents=True)
+        (test_dir / "LinkControllerTest.java").write_text("@Test class LinkControllerTest {}")
 
         # Mock subprocess.run to simulate failed mvn test
         mock_result = MagicMock()
@@ -101,6 +142,7 @@ class TestRunTests:
 
         assert report["ok"] is False
         assert report["skipped"] is False
+        assert report["test_file_count"] == 1
 
         # Check test_output.txt was written
         output_path = workdir / "test_output.txt"
@@ -109,13 +151,85 @@ class TestRunTests:
         assert "Failures: 1" in output_content
 
     @pytest.mark.asyncio
-    async def test_run_tests_command_blocked_by_policy(self, tmp_path: Path) -> None:
-        """Test that check_command blocks dangerous commands."""
-        # The check_command is called before running mvn, so we need to ensure
-        # mvn test passes the check. Since mvn test is allowed, this test
-        # verifies that if check_command were to fail, it would raise.
+    async def test_run_tests_missing_pom(self, tmp_path: Path) -> None:
+        """Test that missing pom.xml returns error."""
         workdir = tmp_path / "workspace"
         workdir.mkdir(parents=True)
+
+        with patch("subprocess.run") as mock_run:
+            await run_tests(workdir, skip_build=False)
+
+        # Should not call subprocess
+        mock_run.assert_not_called()
+
+        # Check test_report.json was written with error
+        report_path = workdir / "test_report.json"
+        assert report_path.exists()
+
+        with report_path.open() as f:
+            report = json.load(f)
+
+        assert report["ok"] is False
+        assert report["skipped"] is False
+        assert "pom.xml not found" in report["error"]
+        assert report["test_file_count"] == 0
+
+    @pytest.mark.asyncio
+    async def test_run_tests_missing_spring_boot_starter_test(self, tmp_path: Path) -> None:
+        """Test that missing spring-boot-starter-test in pom.xml returns error."""
+        workdir = tmp_path / "workspace"
+        workdir.mkdir(parents=True)
+
+        # Create pom.xml WITHOUT spring-boot-starter-test
+        pom_content = """<?xml version="1.0" encoding="UTF-8"?>
+<project>
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+    </dependencies>
+</project>
+"""
+        (workdir / "pom.xml").write_text(pom_content)
+
+        with patch("subprocess.run") as mock_run:
+            await run_tests(workdir, skip_build=False)
+
+        # Should not call subprocess
+        mock_run.assert_not_called()
+
+        # Check test_report.json was written with error
+        report_path = workdir / "test_report.json"
+        assert report_path.exists()
+
+        with report_path.open() as f:
+            report = json.load(f)
+
+        assert report["ok"] is False
+        assert report["skipped"] is False
+        assert "spring-boot-starter-test" in report["error"]
+        assert report["test_file_count"] == 0
+
+    @pytest.mark.asyncio
+    async def test_run_tests_command_blocked_by_policy(self, tmp_path: Path) -> None:
+        """Test that check_command blocks dangerous commands."""
+        workdir = tmp_path / "workspace"
+        workdir.mkdir(parents=True)
+
+        # Create pom.xml with spring-boot-starter-test
+        pom_content = """<?xml version="1.0" encoding="UTF-8"?>
+<project>
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>
+"""
+        (workdir / "pom.xml").write_text(pom_content)
 
         # mvn test should be allowed - just verify it runs
         mock_result = MagicMock()
@@ -138,6 +252,20 @@ class TestRunTests:
         workdir = tmp_path / "workspace"
         workdir.mkdir(parents=True)
 
+        # Create pom.xml with spring-boot-starter-test
+        pom_content = """<?xml version="1.0" encoding="UTF-8"?>
+<project>
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>
+"""
+        (workdir / "pom.xml").write_text(pom_content)
+
         # Mock subprocess.run to raise an exception
         with patch("subprocess.run", side_effect=FileNotFoundError("mvn not found")):
             await run_tests(workdir, skip_build=False)
@@ -151,3 +279,29 @@ class TestRunTests:
 
         assert report["ok"] is False
         assert report["skipped"] is False
+        assert "mvn not found" in report["error"]
+        assert report["test_file_count"] == 0
+
+    @pytest.mark.asyncio
+    async def test_count_test_files(self, tmp_path: Path) -> None:
+        """Test the _count_test_files function."""
+        from orchestrator.build_runner import _count_test_files
+
+        workdir = tmp_path / "workspace"
+        workdir.mkdir(parents=True)
+
+        # No test dir
+        assert _count_test_files(workdir) == 0
+
+        # Create test files
+        test_dir = workdir / "src" / "test" / "java" / "com" / "example"
+        test_dir.mkdir(parents=True)
+        (test_dir / "LinkControllerTest.java").write_text("@Test class LinkControllerTest {}")
+        (test_dir / "LinkServiceTest.java").write_text("@Test class LinkServiceTest {}")
+        (test_dir / "LinkRepositoryTests.java").write_text("@Test class LinkRepositoryTests {}")
+        # NotATest.java matches *Test.java pattern but is not a standard test name
+        (test_dir / "NotATest.java").write_text("class NotATest {}")
+
+        # Pattern matches: *Test.java (3 files) + *Tests.java (1 file) = 4 unique files
+        # NotATest.java matches *Test.java, LinkRepositoryTests.java matches *Tests.java
+        assert _count_test_files(workdir) == 4
