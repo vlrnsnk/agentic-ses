@@ -1,0 +1,36 @@
+{
+  "impacted_files": [
+    "src/main/java/com/example/shortener/web/Dtos.java",
+    "src/main/java/com/example/shortener/web/LinkController.java",
+    "src/main/java/com/example/shortener/web/GlobalExceptionHandler.java",
+    "src/main/java/com/example/shortener/service/LinkService.java",
+    "src/main/java/com/example/shortener/model/ShortLink.java",
+    "src/main/java/com/example/shortener/service/InvalidRequestException.java",
+    "src/main/java/com/example/shortener/service/NotFoundException.java",
+    "src/main/java/com/example/shortener/repository/ShortLinkRepository.java",
+    "src/main/java/com/example/shortener/repository/InMemoryShortLinkRepository.java",
+    "src/test/java/com/example/shortener/LinkControllerIntegrationTest.java",
+    "src/test/java/com/example/shortener/service/LinkServiceTest.java"
+  ],
+  "impacted_apis": [
+    "POST /api/links",
+    "GET /{code}",
+    "GET /api/links/{code}/analytics"
+  ],
+  "data_flows": [
+    "POST /api/links: request body (longUrl, optional expiresInMinutes) -> LinkController.create -> per-IP rate limit check on request.getRemoteAddr() (fixed 1-minute window, max 10; 429 + Retry-After when exceeded) -> LinkService.create validates longUrl and expiresInMinutes (positive integer), computes expiresAt = now + expiresInMinutes -> ShortLinkRepository.saveIfAbsent stores ShortLink with expiresAt -> 201 response (expiresAt included when set)",
+    "GET /{code}: path code -> LinkController.redirect (not rate limited) -> LinkService.resolveAndRecord loads link -> if expiresAt present and now >= expiresAt return 410 Gone without recording a click; otherwise record click and 302 redirect",
+    "GET /api/links/{code}/analytics: path code -> LinkController.analytics -> LinkService.get loads link regardless of expiry -> AnalyticsResponse (expiresAt exposed when set) returned unchanged in behaviour"
+  ],
+  "risks": [
+    "Adding expiresInMinutes changes CreateLinkRequest; @JsonIgnoreProperties(ignoreUnknown=false) and Jackson fail-on-unknown-properties mean the record must be extended with the new field or existing clients sending it get 400 errors.",
+    "Existing tests using MockMvc with a shared Spring context may hit the rate limit (10/min per IP, all tests share 127.0.0.1); tests creating many links can start receiving 429 and break, so rate limiter state must be resettable or isolated per test.",
+    "Rate limiter state is in-memory and unbounded per IP; a long-running service can accumulate entries unless windows are evicted, creating a memory growth concern.",
+    "Fixed-window algorithm allows bursts of up to 20 creates across a window boundary; accepted by requirements but worth documenting.",
+    "Keying on request.getRemoteAddr() means all clients behind a reverse proxy share one bucket, causing false 429s; the requirement mandates ignoring X-Forwarded-For, so deployment behind a proxy must be considered.",
+    "Expiry checks depend on a clock; direct Instant.now() calls make expiry/window tests non-deterministic, so an injectable Clock bean is needed (also touches the LinkServiceTest constructor).",
+    "Expired links must still return stats, so the redirect path check must not short-circuit the analytics path; click recording must be skipped on expired redirects to avoid polluting stats.",
+    "Retry-After must be computed from the same clock as the window to be consistent; off-by-one at window reset could return 0 or negative values if not clamped to at least 1.",
+    "The legacy package com.example.urlshortener has a separate LinkService/controller and must not be affected; care is needed to avoid bean name or component scan collisions when adding new config classes."
+  ]
+}

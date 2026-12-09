@@ -4,6 +4,7 @@
     {"question": "Rate limit algorithm and storage?", "answer": "Fixed one-minute window per IP, in-memory, no external dependencies."},
     {"question": "How is the client IP determined?", "answer": "request.getRemoteAddr(); do not trust X-Forwarded-For."},
     {"question": "Should expired links be deleted?", "answer": "No, keep them; only redirects are blocked."},
-    {"question": "Any new libraries?", "answer": "No new dependencies."}
+    {"question": "Any new libraries?", "answer": "No new dependencies."},
+    {"question": "How do existing tests avoid hitting the rate limit?", "answer": "The limit and window are configurable via properties app.ratelimit.max-requests (default 10) and app.ratelimit.window-seconds (default 60). Provide src/test/resources/application.properties setting app.ratelimit.max-requests=1000 so existing tests are unaffected, and use an injectable java.time.Clock for expiry and rate-limit logic so new tests can control time."}
   ]
 }
