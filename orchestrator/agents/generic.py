@@ -183,13 +183,15 @@ def TestPlanAgent(llm=None):  # noqa: N802
 
 def TestsAgent(llm=None):  # noqa: N802
     """Create a tests agent."""
-    return create_file_output_agent(
+    agent = create_file_output_agent(
         name="tests",
         prompt_file="tests.v1.md",
         inputs=["design", "openapi", "test-plan", "src/main/java"],
         output_dir="src/test/java",
         llm=llm,
     )
+    agent.model = "claude-sonnet-5-5"
+    return agent
 
 
 def DocsAgent(llm=None):  # noqa: N802

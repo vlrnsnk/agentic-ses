@@ -356,3 +356,10 @@ async def test_tasks_parse_as_valid_dag():
         for task in task_list:
             for dep in task["depends_on"]:
                 assert dep in task_map, f"Task {task['id']} depends on non-existent {dep}"
+
+
+def test_design_agent_uses_haiku_model():
+    """DesignAgent should use claude-haiku-5-5 model."""
+    from orchestrator.agents.design import DesignAgent
+
+    assert DesignAgent.model == "claude-haiku-5-5"

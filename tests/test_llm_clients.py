@@ -114,7 +114,7 @@ class TestAnthropicClient:
     @patch("orchestrator.llm.anthropic_client.AsyncAnthropic")
     @pytest.mark.asyncio
     async def test_cost_computed_from_pricing(self, mock_anthropic_class):
-        """Cost is computed using PRICING dict."""
+        """Cost is computed using PRICING dict for haiku."""
         mock_client = AsyncMock()
         mock_anthropic_class.return_value = mock_client
 
@@ -131,6 +131,30 @@ class TestAnthropicClient:
         # Input: $0.10/MTok, Output: $0.50/MTok
         # Total = 0.10 + 0.50 = 0.60
         expected_cost = 0.60
+        assert abs(resp.cost_usd - expected_cost) < 0.01
+        assert resp.stop_reason == "end_turn"
+
+    @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
+    @patch("orchestrator.llm.anthropic_client.AsyncAnthropic")
+    @pytest.mark.asyncio
+    async def test_cost_computed_from_pricing_sonnet(self, mock_anthropic_class):
+        """Cost is computed using PRICING dict for sonnet (1M in + 1M out = $12.0)."""
+        mock_client = AsyncMock()
+        mock_anthropic_class.return_value = mock_client
+
+        mock_message = MagicMock()
+        mock_message.content = [MagicMock(type="text", text="Test response")]
+        mock_message.usage = MagicMock(input_tokens=1_000_000, output_tokens=1_000_000)
+        mock_message.stop_reason = "end_turn"
+        mock_client.messages.create = AsyncMock(return_value=mock_message)
+
+        client = AnthropicClient()
+        resp = await client.complete(system="", user="", model="claude-sonnet-5-5")
+
+        # With 1M input + 1M output tokens at sonnet 5.5 prices
+        # Input: $2.00/MTok, Output: $10.00/MTok
+        # Total = 2.00 + 10.00 = 12.00
+        expected_cost = 12.0
         assert abs(resp.cost_usd - expected_cost) < 0.01
         assert resp.stop_reason == "end_turn"
 

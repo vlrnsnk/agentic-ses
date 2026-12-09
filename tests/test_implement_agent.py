@@ -1279,3 +1279,10 @@ public class TestController {
         # State should be cleared on success
         assert agent._last_rejection_error is None
         assert agent._last_file_paths == []
+
+
+def test_implement_agent_uses_sonnet_model():
+    """ImplementAgent should use claude-sonnet-5-5 model."""
+    from orchestrator.agents.implement import ImplementAgent
+
+    assert ImplementAgent.model == "claude-sonnet-5-5"

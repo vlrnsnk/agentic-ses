@@ -52,7 +52,7 @@ class ImplementAgent(Agent):
     name = "implement"
     prompt_file = "implement.v1.md"
     output_model = ImplementOutput
-    model = "claude-haiku-5-5"
+    model = "claude-sonnet-5-5"
 
     def __init__(self, llm: LLMClient | None = None, skip_build: bool = False):
         super().__init__(llm)

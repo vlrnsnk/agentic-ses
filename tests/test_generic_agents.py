@@ -546,3 +546,27 @@ class TestFileOutputAgentBuildUserPrompt:
 
             with pytest.raises(FileNotFoundError):
                 agent.build_user_prompt(ctx)
+
+
+def test_tests_agent_uses_sonnet_model():
+    """TestsAgent should use claude-sonnet-5-5 model."""
+    from orchestrator.agents.generic import TestsAgent
+
+    agent = TestsAgent()
+    assert agent.model == "claude-sonnet-5-5"
+
+
+def test_test_plan_agent_uses_haiku_model():
+    """TestPlanAgent should use claude-haiku-5-5 model."""
+    from orchestrator.agents.generic import TestPlanAgent
+
+    agent = TestPlanAgent()
+    assert agent.model == "claude-haiku-5-5"
+
+
+def test_docs_agent_uses_haiku_model():
+    """DocsAgent should use claude-haiku-5-5 model."""
+    from orchestrator.agents.generic import DocsAgent
+
+    agent = DocsAgent()
+    assert agent.model == "claude-haiku-5-5"

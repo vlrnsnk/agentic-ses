@@ -267,3 +267,10 @@ async def test_agent_writes_artifact_with_correct_sha256():
         from orchestrator.hashing import sha256_text
 
         assert artifact.sha256 == sha256_text(content)
+
+
+def test_requirements_agent_uses_haiku_model():
+    """RequirementsAgent should use claude-haiku-5-5 model."""
+    from orchestrator.agents.requirements import RequirementsAgent
+
+    assert RequirementsAgent.model == "claude-haiku-5-5"
