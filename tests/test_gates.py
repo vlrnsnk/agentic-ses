@@ -194,6 +194,56 @@ def test_no_high_findings_fail_not_list(tmp_path: Path):
     assert "not a list" in result.reason
 
 
+def test_no_high_findings_pass_object_form(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    findings_data = {
+        "findings": [
+            {"severity": "low", "rule": "rule1"},
+            {"severity": "medium", "rule": "rule2"},
+        ]
+    }
+    (tmp_path / "findings.json").write_text(json.dumps(findings_data))
+    result = GATES["no_high_findings"](ctx, "findings.json")
+    assert result.ok is True
+    assert "No high" in result.reason
+
+
+def test_no_high_findings_fail_object_form_high(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "findings.json").write_text(
+        json.dumps({"findings": [{"severity": "high", "rule": "rule1"}]})
+    )
+    result = GATES["no_high_findings"](ctx, "findings.json")
+    assert result.ok is False
+    assert "high" in result.reason.lower()
+
+
+def test_no_high_findings_fail_object_form_critical(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "findings.json").write_text(
+        json.dumps({"findings": [{"severity": "critical", "rule": "rule1"}]})
+    )
+    result = GATES["no_high_findings"](ctx, "findings.json")
+    assert result.ok is False
+    assert "critical" in result.reason.lower()
+
+
+def test_no_high_findings_fail_object_form_findings_not_list(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "findings.json").write_text(json.dumps({"findings": "not a list"}))
+    result = GATES["no_high_findings"](ctx, "findings.json")
+    assert result.ok is False
+    assert "not a list" in result.reason
+
+
+def test_no_high_findings_fail_invalid_json(tmp_path: Path):
+    ctx = make_context(tmp_path)
+    (tmp_path / "findings.json").write_text("{not valid json")
+    result = GATES["no_high_findings"](ctx, "findings.json")
+    assert result.ok is False
+    assert "Invalid JSON" in result.reason
+
+
 def test_no_high_findings_fail_missing_file(tmp_path: Path):
     ctx = make_context(tmp_path)
     result = GATES["no_high_findings"](ctx, "missing.json")

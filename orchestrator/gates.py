@@ -65,7 +65,10 @@ def _tests_passed(ctx: RunContext, arg: str) -> GateResult:
 
 
 def _no_high_findings(ctx: RunContext, arg: str) -> GateResult:
-    """Check if findings.json has no high/critical severity items."""
+    """Check if findings.json has no high/critical severity items.
+
+    Accepts either a top-level list or an object with a "findings" key containing a list.
+    """
     path = ctx.workdir / arg
     if not path.exists():
         return GateResult(ok=False, reason=f"Findings file not found: {arg}")
@@ -74,10 +77,17 @@ def _no_high_findings(ctx: RunContext, arg: str) -> GateResult:
     except json.JSONDecodeError as e:
         return GateResult(ok=False, reason=f"Invalid JSON in {arg}: {e}")
 
-    if not isinstance(data, list):
+    # Extract findings list from either format
+    if isinstance(data, list):
+        findings = data
+    elif isinstance(data, dict) and "findings" in data:
+        findings = data["findings"]
+        if not isinstance(findings, list):
+            return GateResult(ok=False, reason=f"Findings is not a list: {arg}")
+    else:
         return GateResult(ok=False, reason=f"Findings is not a list: {arg}")
 
-    high_findings = [f for f in data if f.get("severity") in ("high", "critical")]
+    high_findings = [f for f in findings if f.get("severity") in ("high", "critical")]
     if not high_findings:
         return GateResult(ok=True, reason="No high/critical findings")
     return GateResult(
