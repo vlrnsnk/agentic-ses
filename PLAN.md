@@ -30,7 +30,7 @@
 - [x] Step 3.7 Codebase scan (brownfield)
 - [x] Step 4.1 Pipeline
 - [x] Step 4.2 Build runner
-- [ ] Step 4.3 CLI
+- [x] Step 4.3 CLI
 - [ ] Step 5.1 Greenfield scenario
 - [ ] Step 5.2 Brownfield scenario
 - [ ] Step 5.3 Ambiguous scenario
