@@ -1,127 +1,177 @@
-# Test Plan: URL Shortener API
+# Test Plan: URL Shortener Prototype API
 
 ## 1. Test Strategy Overview
 
-The test strategy is layered across three levels:
+### 1.1 Test Levels
+- **Unit tests**: Isolated tests for `ShortCodeGenerator`, URL validation utility, `InMemoryShortLinkRepository`, and `LinkService` (tasks 14-17). Dependencies mocked where appropriate.
+- **Integration / web-layer tests**: Spring `MockMvc` tests exercising controllers, DTO serialization, validation, and the global exception handler against the full Spring context (task 18).
+- **Concurrency tests**: Multi-threaded tests validating thread safety of the repository and click recording (tasks 16, 19).
+- **Contract tests**: Responses are verified against the OpenAPI 3.1 spec (`design/openapi.yaml`): status codes, required fields, field formats (`date-time`, `uri`), `pattern` constraints on codes, `maxItems: 10` on `recentClicks`, and `ErrorResponse` shape on all 4xx responses.
 
-- **Unit tests** (task-17): Short code generator, URL validator, user agent sanitizer, LinkService, RedirectService, AnalyticsService, and the in-memory LinkRepository / ClickRepository (including concurrency tests). Dependencies are isolated; no Spring context is loaded.
-- **Integration tests** (task-18): Spring MVC tests using MockMvc against the real controllers, global exception handler, services, and in-memory repositories. Covers the HTTP contract for `POST /api/links`, `GET /{shortCode}`, `GET /api/links/{shortCode}/analytics`, and error paths.
-- **Contract tests**: Responses are validated against `design/openapi.yaml` (status codes, required fields, field formats, `maxItems`, `maxLength`, `pattern`, `additionalProperties: false`).
+### 1.2 Tooling
+- JUnit 5, Spring Boot Test, MockMvc, AssertJ, optionally a JSON schema validator for contract checks against the OpenAPI document.
 
-Tooling: JUnit 5, Spring Boot Test, MockMvc, AssertJ, and an OpenAPI validator (e.g., swagger-request-validator or springdoc-based schema checks). Concurrency tests use `ExecutorService` with `CountDownLatch` to start threads simultaneously.
+### 1.3 Scope Exclusions
+- No persistence, authentication, rate limiting, or retention policy (prototype limitations, documented in README).
+- No load/performance testing beyond the concurrency correctness test.
 
-## 2. Test Cases per API Endpoint
+## 2. API Endpoint Test Cases
 
 ### 2.1 POST /api/links (operationId: createLink)
 
-Positive:
-- TC-CL-01: Valid `https://example.com/path` returns 201 with `shortCode` (7 chars, `^[A-Za-z0-9]{7}$`), `shortUrl` (base URL + `/` + shortCode), `longUrl` equal to input, and `createdAt` in ISO-8601 date-time.
-- TC-CL-02: Valid `http://example.com` returns 201.
-- TC-CL-03: URL of exactly 2048 characters is accepted.
-- TC-CL-04: Two identical long URLs produce two distinct short codes.
-- TC-CL-05: Response Content-Type is `application/json`.
+| ID | Scenario | Input | Expected |
+|----|----------|-------|----------|
+| POST-01 | Create valid https link | `{"longUrl":"https://example.com/a"}` | 201, body has `code` (7 chars `[A-Za-z0-9]`), `shortUrl`, `longUrl` equal to input, `createdAt` valid ISO date-time |
+| POST-02 | Create valid http link | `{"longUrl":"http://example.com"}` | 201 |
+| POST-03 | Two identical long URLs | same URL twice | 201 both, distinct codes |
+| POST-04 | Missing `longUrl` | `{}` | 400, ErrorResponse with status 400 |
+| POST-05 | Unknown extra property | `{"longUrl":"https://a.com","foo":1}` | 400 (additionalProperties false) |
+| POST-06 | Non-http scheme | `ftp://example.com` | 400 |
+| POST-07 | `javascript:` scheme | `javascript:alert(1)` | 400 |
+| POST-08 | Relative URL | `/path/only` | 400 |
+| POST-09 | Malformed URL | `http://` / `not a url` | 400 |
+| POST-10 | Empty string | `""` | 400 |
+| POST-11 | Exactly 2048 chars | valid https URL length 2048 | 201 |
+| POST-12 | 2049 chars | valid https URL length 2049 | 400 |
+| POST-13 | Non-string `longUrl` (number, null, object) | `{"longUrl":123}` | 400 |
+| POST-14 | Malformed JSON body | `{"longUrl":` | 400 with ErrorResponse |
+| POST-15 | Missing Content-Type | valid body without JSON content type | 4xx (415 or 400), not 201 |
+| POST-16 | URL with query/fragment and unicode path | `https://example.com/p?q=1#f` | 201, longUrl preserved |
 
-Negative (expect 400 with ErrorResponse `status`, `error`, `message`):
-- TC-CL-06: Missing `longUrl` field.
-- TC-CL-07: `longUrl` is null.
-- TC-CL-08: `longUrl` is empty string or whitespace.
-- TC-CL-09: Relative URL (`/foo`, `example.com`).
-- TC-CL-10: Unsupported scheme (`ftp://`, `javascript:alert(1)`, `file:///etc/passwd`, `mailto:`).
-- TC-CL-11: URL of 2049 characters is rejected (maxLength 2048).
-- TC-CL-12: Malformed URL (`http://`, `http://exa mple.com`).
-- TC-CL-13: Additional unknown property in body (`additionalProperties: false`) is rejected.
-- TC-CL-14: Malformed JSON body returns 400.
-- TC-CL-15: `longUrl` as non-string type (number, boolean, object) returns 400.
-- TC-CL-16: Request with no body returns 400.
+### 2.2 GET /api/links/{code}/analytics (operationId: getLinkAnalytics)
 
-### 2.2 GET /{shortCode} (operationId: redirectLink)
+| ID | Scenario | Expected |
+|----|----------|----------|
+| ANA-01 | Newly created link, no clicks | 200, `totalClicks=0`, `recentClicks=[]` |
+| ANA-02 | After 1 redirect | `totalClicks=1`, one entry in `recentClicks` with `timestamp` |
+| ANA-03 | After 12 redirects | `totalClicks=12`, `recentClicks.length=10` |
+| ANA-04 | Ordering | `recentClicks` sorted most recent first |
+| ANA-05 | `userAgent` present in request | `recentClicks[0].userAgent` equals sent value |
+| ANA-06 | `userAgent` absent | `userAgent` null or omitted (nullable) |
+| ANA-07 | Response contains code and longUrl matching the created link | matches POST response |
+| ANA-08 | Code of 6 chars | 400 |
+| ANA-09 | Code of 8 chars | 400 |
+| ANA-10 | Code with invalid chars (`abc-123`, `abc_123`, spaces) | 400 |
+| ANA-11 | Valid format but unknown code | 404 with ErrorResponse |
+| ANA-12 | Analytics does not record a click itself | totalClicks unchanged after GET analytics |
 
-Positive:
-- TC-RD-01: Existing code returns 302 with `Location` header equal to the original `longUrl`.
-- TC-RD-02: Each successful redirect records exactly one click (verified via analytics).
-- TC-RD-03: Short code lookup is case-sensitive: `abc1234` and `ABC1234` are distinct.
+### 2.3 GET /{code} (operationId: redirectLink)
 
-Negative:
-- TC-RD-04: Unknown valid-format code returns 404 with ErrorResponse.
-- TC-RD-05: Code of wrong length (6 or 8 chars) returns 400 or 404 per handler mapping; behavior must be consistent and documented.
-- TC-RD-06: Code with invalid characters (`abc-123`, `abc_123`, `abc 123`) is rejected.
-- TC-RD-07: Redirect request with a `User-Agent` header records that agent on the click.
-- TC-RD-08: Request without `User-Agent` header records click with null `userAgent`.
+| ID | Scenario | Expected |
+|----|----------|----------|
+| RED-01 | Valid code | 302, `Location` header equals original longUrl |
+| RED-02 | Each redirect increments totalClicks by exactly 1 | verified via analytics |
+| RED-03 | Redirect records a click event with timestamp | `recentClicks` contains new event |
+| RED-04 | Redirect with User-Agent header | userAgent stored on click event |
+| RED-05 | Unknown valid-format code | 404 ErrorResponse; no click recorded |
+| RED-06 | Malformed code (length 6, 8, invalid chars) | 400 ErrorResponse |
+| RED-07 | Code `api` path collision (e.g. `GET /api`) | not treated as short code; not 302 |
+| RED-08 | Location header is absolute and matches longUrl exactly | string equality |
 
-### 2.3 GET /api/links/{shortCode}/analytics (operationId: getLinkAnalytics)
+### 2.4 Error Response Contract
+- All 400/404 responses return `application/json` body with integer `status`, string `error`, string `message`.
+- `status` in body equals HTTP status code.
 
-Positive:
-- TC-AN-01: Newly created link returns 200 with `totalClicks: 0` and empty `recentClicks`.
-- TC-AN-02: After N clicks (N < 10), `totalClicks == N` and `recentClicks` has N items.
-- TC-AN-03: After 15 clicks, `totalClicks == 15` and `recentClicks` has exactly 10 items.
-- TC-AN-04: `recentClicks` is ordered newest first (timestamps non-increasing).
-- TC-AN-05: `shortCode` in response equals requested code.
-- TC-AN-06: `userAgent` values longer than 512 chars are truncated to 512 in the response.
-- TC-AN-07: Null `userAgent` serializes as JSON null.
+## 3. Design Task Test Cases
 
-Negative:
-- TC-AN-08: Unknown code returns 404 with ErrorResponse.
-- TC-AN-09: Invalid code format returns 400 or 404 consistently.
+### task-1 Maven project / Spring Boot setup
+- Application context loads (`@SpringBootTest` smoke test).
+- Java 17 target verified in build.
 
-### 2.4 Global error handling
-- TC-ER-01: All error responses include `status`, `error`, `message` fields.
-- TC-ER-02: Unexpected exception returns 500 with ErrorResponse and no stack trace leaked.
-- TC-ER-03: `status` in body matches HTTP status code.
+### task-2 Domain model (ShortLink, ClickEvent)
+- Construction and getters; ClickEvent timestamp and nullable userAgent.
 
-## 3. Test Cases per Design Task
+### task-3 ShortLinkRepository interface
+- Compile-level verification; implementation contract covered in task-4 tests.
 
-- task-1 (Maven/Spring setup): Application context loads; Java 17 target verified.
-- task-2 (Link, Click models): Equality/immutability of models; `Click` holds timestamp and sanitized userAgent.
-- task-3 (repository interfaces): Contract tests shared by both in-memory implementations.
-- task-4 (InMemoryLinkRepository): save/find by code; find unknown returns empty; duplicate code save rejected or overwritten per design; concurrent saves of distinct codes all persisted (no lost updates).
-- task-5 (InMemoryClickRepository): Bounded history evicts oldest beyond retention limit; total count remains accurate after eviction; concurrent appends yield exact total count (atomic counter); recent-N query returns newest first.
-- task-6 (generator): Output length 7, alphabet `[A-Za-z0-9]` only; 100k generations show no unexpected duplicates at a reasonable rate; collision retry invoked when repository reports existing code (mocked repo); exhaustion of retries throws error mapped to 500.
-- task-7 (URL validator): Accepts http/https absolute URLs; rejects other schemes, relative, malformed, >2048 chars, null, blank.
-- task-8 (LinkService create): Persists link, returns populated model; invokes generator and validator; invalid URL throws before persistence.
-- task-9 (RedirectService): Resolves code, records click synchronously before returning target URL; unknown code throws not-found; click recorded even when called concurrently.
-- task-10 (AnalyticsService): Returns total and last 10 newest first; unknown code throws not-found; zero-click link returns zero.
-- task-11 (user agent sanitization): Strips control characters; truncates to 512; null/blank handling defined and tested; preserves normal UA strings.
-- task-12 (LinkController): Delegates to LinkService; returns 201 and body per schema (see TC-CL).
-- task-13 (RedirectController): Returns 302 with Location; records user agent (see TC-RD).
-- task-14 (AnalyticsController): Returns 200 with AnalyticsResponse (see TC-AN).
-- task-15 (exception handler): Maps validation to 400, not-found to 404, unexpected to 500; body matches ErrorResponse (see TC-ER).
-- task-16 (configuration): Base URL property used for `shortUrl`; retention bounds bind from properties and default when absent; invalid bounds (zero, negative) rejected at startup.
-- task-17 (unit suite): Covers all above unit cases plus concurrency tests.
-- task-18 (integration suite): Covers all endpoint cases via MockMvc.
-- task-19 (docs): OpenAPI file is valid YAML and matches implemented paths; README run instructions executable.
+### task-4 InMemoryShortLinkRepository
+- Save and find by code; find unknown returns empty.
+- Total count accurate after N clicks.
+- Last-10 window retains only 10 most recent, most recent first.
+- Window does not grow beyond 10 regardless of click volume.
 
-## 4. Edge Cases and Error Scenarios
+### task-5 ShortCodeGenerator (SecureRandom)
+- Output length exactly 7.
+- Characters only `[A-Za-z0-9]`.
+- Generate 100,000 codes: no duplicates expected statistically (assert uniqueness in batch of 10,000).
+- Collision retry: stub repository to report collision on first N attempts; generator returns a code not in use and stops after success.
+- Bounded retry: if all attempts collide, failure is surfaced (not infinite loop).
+- Uses `SecureRandom` (verify via injection or code inspection).
 
-- Code collision during generation: retry succeeds within limit; exhaustion yields 500.
-- Click history eviction boundary: exactly at retention limit and one beyond.
-- Concurrent redirects and analytics reads: analytics total never decreases; recentClicks never exceeds 10 items.
-- Concurrent link creation: no duplicate short codes across threads.
-- URL at boundary lengths: 2047, 2048, 2049 characters.
-- Percent-encoded and IDN hostnames in long URL.
-- Very long User-Agent header (>512 chars) truncated, not rejected.
-- User-Agent containing control characters or newlines sanitized.
-- Path traversal or special characters in shortCode path variable rejected.
-- HEAD/OPTIONS requests to `/{shortCode}` behavior documented.
-- Reserved paths (`/api/...`) are not captured by the `/{shortCode}` mapping in ways that break routing.
+### task-6 URL validation utility
+- Accepts `http://` and `https://` absolute URLs with host.
+- Rejects `ftp`, `file`, `javascript`, `data`, relative URLs, null, empty, whitespace-only, malformed strings.
+- Rejects length > 2048.
+- Accepts exactly 2048 chars.
 
-## 5. Test Data Requirements
+### task-7 LinkService
+- `create` returns link with generated code and stores it.
+- `create` with invalid URL throws validation exception (no storage).
+- `resolve` with valid code returns longUrl and records click.
+- `resolve` unknown code throws not-found exception; no click recorded.
+- `getAnalytics` returns totalClicks and up to 10 recentClicks.
+- `getAnalytics` unknown code throws not-found.
 
-- Valid long URLs: `https://example.com`, `http://example.org/a/b?x=1#frag`, a 2048-char URL built by padding a query string, a 2049-char URL.
-- Invalid URLs: `""`, `"   "`, `null`, `"example.com"`, `"/relative"`, `"ftp://x.com"`, `"javascript:alert(1)"`, `"http://"`, `"http://exa mple.com"`.
-- Short codes: a code returned by create (dynamic), `"AAAAAAA"`, `"aaaaaaa"`, 6-char, 8-char, `"abc-123"`.
-- User agents: normal Chrome/Firefox strings, 600-char string, string with `\r\n\t` and control characters, empty string, absent header.
-- Click volumes: 0, 1, 9, 10, 11, 15, and retention-limit+1 for eviction tests.
-- Concurrency: 8–32 threads, 1000+ operations per thread.
-- Configuration: base URL `http://localhost:8080` and an alternate host; retention bounds valid and invalid values.
+### task-8 DTOs
+- Serialization produces field names matching OpenAPI (`longUrl`, `shortUrl`, `createdAt`, `totalClicks`, `recentClicks`, `userAgent`).
+- `CreateLinkRequest` rejects unknown fields on deserialization.
 
-## 6. Acceptance Criteria
+### task-9 LinkController
+- POST and GET analytics wired to correct operations and status codes (covered by POST-* and ANA-* MockMvc tests).
 
-- All endpoints in `openapi.yaml` (`createLink`, `redirectLink`, `getLinkAnalytics`) have passing positive and negative integration tests.
-- Every response body validates against its OpenAPI schema, including `maxLength`, `maxItems`, `pattern`, and `additionalProperties: false`.
-- Create returns 201; redirect returns 302 with correct `Location`; analytics returns 200; error cases return the documented codes (400, 404) and 500 for unexpected failures.
-- Analytics `recentClicks` is capped at 10 and ordered newest first; `totalClicks` is accurate under concurrency.
-- Generated short codes are always 7 alphanumeric characters and unique across concurrent creation.
-- URL validation rejects all non-http(s), relative, malformed, blank, null, and over-2048 inputs.
-- User agents are sanitized and truncated to 512 characters.
-- Unit and integration test suites pass in CI with no flaky concurrency tests (repeated runs stable).
-- README documents how to run the app and tests, and known risks (in-memory storage, no persistence, unbounded-growth mitigations, no auth/rate limiting) are listed.
+### task-10 RedirectController
+- GET /{code} returns 302 and Location (RED-* tests).
+
+### task-11 Global exception handler
+- Validation errors -> 400 ErrorResponse.
+- Not-found -> 404 ErrorResponse.
+- Unexpected exceptions do not leak stack traces in body.
+
+### task-12 Path variable validation
+- Length and charset enforced on `{code}` for both endpoints (ANA-08..10, RED-06).
+
+### task-13 Configuration / no IP logging
+- Assert no request IP is stored in `ClickEvent` (fields only timestamp, userAgent).
+- Log output captured during redirect test contains no client IP (e.g., MockMvc with `remoteAddr` set to a known value; assert absence in captured logs).
+- Application properties load without error.
+
+### task-20 README
+- Document review: API usage examples, prototype limitations (in-memory, no auth, no retention policy), OpenAPI location.
+
+## 4. Concurrency Test Cases
+
+- **CONC-01**: Create one link; fire 50 threads x 200 redirects in parallel (10,000 total). After completion, `totalClicks` must equal exactly 10,000. Use a `CountDownLatch` to start all threads simultaneously.
+- **CONC-02**: Concurrent redirects and analytics reads: no exceptions, `recentClicks.length <= 10` always, `totalClicks` monotonically non-decreasing across reads.
+- **CONC-03**: Concurrent creates produce unique codes (no duplicate codes stored; repository size equals number of successful creates).
+- **CONC-04**: Concurrent create and redirect on different links do not interfere.
+
+## 5. Edge Cases and Error Scenarios
+
+- Code exactly at pattern boundary: `AAAAAAA`, `zzzzzzz`, `0000000` (valid format; unknown -> 404 unless created).
+- URL with trailing slash vs without: treated as distinct longUrls.
+- Very large click count (e.g., > 2^31) reflected in `totalClicks` as int64 (unit-level with repository counter seeded or looped).
+- Non-UTF-8 / percent-encoded characters in longUrl: accepted if valid absolute http(s) URI.
+- HTTP method mismatch (e.g., PUT /api/links) -> 405.
+- Unknown route (e.g., `/api/unknown`) -> 404 or handled consistently; ensure not mistaken for short code redirect (note `/api/...` multi-segment paths do not match `/{code}`).
+- Redirect to a code with whitespace or URL-encoded characters -> 400.
+
+## 6. Test Data Requirements
+
+- Valid URLs: `https://example.com`, `http://example.org/path?x=1#frag`, a 2048-char https URL, a 2049-char https URL.
+- Invalid URLs: `ftp://a.com`, `javascript:alert(1)`, `/relative`, `http://`, `not a url`, `""`, `data:text/plain,hi`, `file:///etc/passwd`.
+- Codes: valid 7-char alphanumeric generated at runtime; malformed: `abc`, `abcdefgh`, `abc-123`, `abc 123`, `abc_123`.
+- User-Agent strings: `Mozilla/5.0 (test)`, absent header, empty string.
+- Concurrency: 50 threads, 200 iterations each.
+- Collision simulation: stub repository returning "exists" for first 1-3 generated codes.
+
+## 7. Acceptance Criteria
+
+1. All endpoints in `openapi.yaml` (POST /api/links, GET /api/links/{code}/analytics, GET /{code}) are implemented and return the documented status codes and response shapes.
+2. Every short code generated is exactly 7 characters from `[A-Za-z0-9]`, produced via `SecureRandom`, with collision retry.
+3. Only `http` and `https` absolute URLs up to 2048 characters are accepted; all others return 400 with `ErrorResponse`.
+4. Each successful redirect returns 302 with the exact original URL in `Location` and increments `totalClicks` by exactly one.
+5. `recentClicks` never exceeds 10 entries, is ordered most recent first, and `totalClicks` is exact under concurrency (CONC-01 passes deterministically).
+6. Unknown valid-format codes return 404; malformed codes return 400; both with `ErrorResponse` body.
+7. No client IP address is logged or persisted in click events.
+8. All unit, web-layer, and concurrency tests pass in CI.
+9. README documents API usage, prototype limitations (in-memory storage, no authentication, no retention policy), and the OpenAPI spec location.

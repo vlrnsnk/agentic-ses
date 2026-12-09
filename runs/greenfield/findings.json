@@ -2,33 +2,33 @@
   "findings": [
     {
       "severity": "medium",
-      "rule": "ssrf_or_open_redirect",
-      "detail": "src/main/java/com/example/urlshortener/service/LinkService.java: validate() accepts any absolute http/https URL with a host, including private/loopback/link-local addresses (e.g. http://169.254.169.254, http://localhost). Shortened links redirecting to internal hosts enable open-redirect abuse and SSRF-adjacent risks if the redirect target is ever fetched server-side."
+      "rule": "open_redirect",
+      "detail": "src/main/java/com/example/shortener/web/LinkController.java (redirect method) and service/LinkService.java (validateUrl): the service accepts any absolute http/https URL as a redirect target with no allowlist, domain validation, or warning/interstitial, so the shortener can be used to lay redirect chains that appear to originate from the trusted short domain (phishing and malware distribution). This is inherent to a URL shortener but no mitigation (e.g., blocklist, abuse reporting, safe-browsing checks) exists."
     },
     {
       "severity": "medium",
-      "rule": "missing_authentication_authorization",
-      "detail": "src/main/java/com/example/urlshortener/controller/LinkController.java: POST /api/links creates links with no authentication, authorization, or rate limiting, allowing anonymous mass creation of links (spam/phishing abuse and storage exhaustion in the in-memory store)."
+      "rule": "host_header_injection",
+      "detail": "src/main/java/com/example/shortener/web/LinkController.java (create method): the shortUrl base is built from the raw Host header (http.getScheme() + \"://\" + http.getHeader(HOST)) without validation. An attacker-controlled or spoofed Host header causes the API to return attacker-chosen shortUrl values, which can be used for cache poisoning or to make generated links point to attacker domains when responses are shared or cached. Should use a configured public base URL instead."
     },
     {
       "severity": "low",
       "rule": "unbounded_memory_growth",
-      "detail": "src/main/java/com/example/urlshortener/repository/InMemoryStore.java: the links and totals maps grow without bound since there is no eviction or cap on the number of stored links, enabling memory exhaustion via repeated POST requests to /api/links."
+      "detail": "src/main/java/com/example/shortener/repository/InMemoryShortLinkRepository.java and model/ShortLink.java: links are created without any rate limiting, quota, or authentication on POST /api/links and the store is an unbounded ConcurrentHashMap, enabling trivial memory-exhaustion DoS by an unauthenticated client creating very large numbers of links (each up to 2048 chars)."
     },
     {
       "severity": "low",
       "rule": "unbounded_user_agent_storage",
-      "detail": "src/main/java/com/example/urlshortener/repository/InMemoryStore.java: Click.userAgent is stored without length truncation despite the app.user-agent-max-length=512 config property existing, allowing clients to store arbitrarily large header values in memory."
+      "detail": "src/main/java/com/example/shortener/web/LinkController.java (redirect) and model/ClickEvent.java: the User-Agent header is stored verbatim with no length limit (only the count of 10 recent events is bounded). A client can send very large User-Agent headers to inflate memory, and the stored value is exposed unescaped via the analytics endpoint, which is a stored-content concern for any consumer rendering it as HTML."
     },
     {
       "severity": "low",
-      "rule": "request_body_type_confusion",
-      "detail": "src/main/java/com/example/urlshortener/controller/LinkController.java: the operator precedence in `body != null && body.size() > 1 || !(longUrl == null || longUrl instanceof String)` is ambiguous and, combined with an unvalidated Map<String,Object> body, may allow extra fields or non-string values to be mishandled; input should be bound to a typed DTO."
+      "rule": "unauthenticated_analytics_disclosure",
+      "detail": "src/main/java/com/example/shortener/web/LinkController.java (analytics method): GET /api/links/{code}/analytics exposes click timestamps and client User-Agent strings to anyone who knows or guesses the 7-character code, with no authentication or ownership check. Since codes are only ~62^7 values and are discoverable via redirect enumeration, this leaks visitor metadata."
     },
     {
       "severity": "info",
-      "rule": "unvalidated_base_url_config",
-      "detail": "src/main/java/com/example/urlshortener/service/LinkService.java: shortUrl() concatenates the configured app.base-url without validation; misconfiguration could produce unintended absolute links in responses."
+      "rule": "link_enumeration",
+      "detail": "src/main/java/com/example/shortener/service/LinkService.java (generateCode): codes are random and use SecureRandom, which is good, but there is no rate limiting on /{code} lookups, allowing brute-force enumeration of existing short links (and their target URLs) at scale."
     }
   ]
 }

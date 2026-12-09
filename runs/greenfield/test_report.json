@@ -1,5 +1,5 @@
 {
   "ok": true,
-  "skipped": true,
-  "note": "build skipped"
+  "skipped": false,
+  "test_file_count": 2
 }

@@ -1,74 +1,76 @@
-# URL Shortener
+# URL Shortener Prototype
 
-## Project Overview
+## Overview
 
-A prototype URL shortener service built with Java 17 and Spring Boot. It supports:
+A lightweight URL shortener built with Java 17 and Spring Boot. It creates short codes for absolute http/https URLs, redirects visitors to the original URL while counting clicks, and exposes per-link analytics.
 
-- Creating short links for absolute http/https URLs
-- Redirecting short codes to their target URLs (302)
-- Reading per-link click analytics (total clicks and the 10 most recent clicks)
-
-Storage is in-memory and thread-safe; data does not persist across restarts.
+This is a prototype: storage is in-memory, there is no authentication, and there is no retention policy.
 
 ## Quick Start
 
-### Prerequisites
-
-- JDK 17+
-- Maven 3.8+
-
-### Build and Test
+Prerequisites: Java 17+, Maven 3.8+.
 
 ```bash
+# Build and run tests
 mvn clean verify
-```
 
-### Run
-
-```bash
+# Start the application
 mvn spring-boot:run
 ```
 
-The service starts on `http://localhost:8080`.
+The service listens on `http://localhost:8080` by default.
 
-### Try It
+Create a short link:
 
 ```bash
-# Create a short link
 curl -X POST http://localhost:8080/api/links \
-  -H "Content-Type: application/json" \
-  -d '{"longUrl":"https://example.com"}'
+  -H 'Content-Type: application/json' \
+  -d '{"longUrl": "https://example.com"}'
+```
 
-# Follow the redirect (replace aB3xK9z with your shortCode)
-curl -i http://localhost:8080/aB3xK9z
+Follow the short link:
 
-# View analytics
-curl http://localhost:8080/api/links/aB3xK9z/analytics
+```bash
+curl -i http://localhost:8080/<code>
+```
+
+View analytics:
+
+```bash
+curl http://localhost:8080/api/links/<code>/analytics
 ```
 
 ## API Reference Summary
 
-| Method | Path | Description | Success |
-|--------|------|-------------|---------|
-| POST | `/api/links` | Create a short link | 201 |
-| GET | `/{shortCode}` | Redirect and record click | 302 |
-| GET | `/api/links/{shortCode}/analytics` | Get click analytics | 200 |
+| Method | Path                         | Description                              | Success |
+|--------|------------------------------|------------------------------------------|---------|
+| POST   | /api/links                   | Create a short link                      | 201     |
+| GET    | /{code}                      | Redirect to original URL, record click   | 302     |
+| GET    | /api/links/{code}/analytics  | Total clicks and last 10 clicks          | 200     |
 
-See [API.md](API.md) for full request/response details and [design/openapi.yaml](../design/openapi.yaml) for the OpenAPI specification.
+Errors: `400` (malformed input or code) and `404` (unknown code), both returned as `ErrorResponse` JSON.
+
+Full documentation: [API.md](API.md). OpenAPI specification: `design/openapi.yaml`.
 
 ## Configuration
 
-Configuration is set via Spring Boot properties (e.g., `application.properties` or environment variables):
+Configuration is set in `src/main/resources/application.properties`.
 
-| Property | Description | Default |
-|----------|-------------|---------|
-| Base URL for `shortUrl` | Prefix used when building `shortUrl` in responses | `http://localhost:8080` |
-| Retention bounds | Bounds on in-memory click history retention | See application configuration |
+| Property         | Default   | Description                          |
+|------------------|-----------|--------------------------------------|
+| server.port      | 8080      | HTTP port the service listens on     |
 
-## Known Risks
+Behavior constants:
 
-- **No persistence:** all links and clicks are lost on restart.
-- **Unbounded link growth:** the in-memory link store has no eviction policy.
-- **No authentication or rate limiting:** the API is open to any client, making it susceptible to abuse.
-- **Synchronous click recording:** click writes occur in the redirect request path, which can add latency under load.
-- **Single instance only:** in-memory state is not shared across multiple application instances.
+- Short code length: 7 characters, alphabet `[A-Za-z0-9]`, generated with `SecureRandom`.
+- Maximum long URL length: 2048 characters.
+- Recent click window: last 10 clicks.
+
+Privacy: client IP addresses are not logged or persisted.
+
+## Prototype Limitations
+
+- In-memory storage; all links and clicks are lost on restart.
+- No authentication or authorization.
+- No data retention policy.
+- No rate limiting.
