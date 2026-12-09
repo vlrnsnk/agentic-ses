@@ -1,5 +1,6 @@
 """Tests for orchestrator/pipeline.py - SDLC pipeline builder."""
 
+import json
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -164,26 +165,88 @@ class TestPipelineExecution:
         """Create FakeClient responses for all agents in order.
 
         Note: implement, test_plan, docs run in parallel, so they share a response
-        that works for all three (all expect a 'files' array output).
+        that works for all three (all expect a "files" array output).
+        The implement agent requires pom.xml, @SpringBootApplication, and @RestController.
         """
         # Common response for parallel agents (implement, test_plan, docs)
         # All three agents use FileOutputModel which expects a "files" array
-        parallel_response = '{"files": [{"path": "output.txt", "content": "generated content"}]}'
+        # Implement agent needs: pom.xml, @SpringBootApplication class, @RestController class
+        parallel_response = json.dumps(
+            {
+                "files": [
+                    {
+                        "path": "src/main/java/com/example/pom.xml",
+                        "content": (
+                            '<?xml version="1.0" encoding="UTF-8"?>\n'
+                            "<project>\n"
+                            "  <modelVersion>4.0.0</modelVersion>\n"
+                            "  <groupId>com.example</groupId>\n"
+                            "  <artifactId>test</artifactId>\n"
+                            "  <version>1.0.0</version>\n"
+                            "</project>\n"
+                        ),
+                    },
+                    {
+                        "path": "src/main/java/com/example/Application.java",
+                        "content": (
+                            "package com.example;\n\n"
+                            "import org.springframework.boot.autoconfigure."
+                            "SpringBootApplication;\n\n"
+                            "@SpringBootApplication\n"
+                            "public class Application {}\n"
+                        ),
+                    },
+                    {
+                        "path": "src/main/java/com/example/Controller.java",
+                        "content": (
+                            "package com.example;\n\n"
+                            "import org.springframework.web.bind.annotation.RestController;\n\n"
+                            "@RestController\n"
+                            "public class Controller {}\n"
+                        ),
+                    },
+                    {
+                        "path": "src/main/resources/application.properties",
+                        "content": "server.port=8080\n",
+                    },
+                ]
+            }
+        )
+
+        # Requirements agent response
+        requirements_response = json.dumps(
+            {
+                "problem": "Test problem",
+                "assumptions": [],
+                "open_questions": [],
+                "risks": [],
+            }
+        )
+
+        # Design agent response
+        design_response = json.dumps(
+            {
+                "openapi_yaml": "openapi: 3.0.0\ninfo:\n  title: Test\n  version: 1.0.0",
+                "data_model": "# Data Model\nTest",
+                "tasks": [{"id": "t1", "title": "Task 1", "depends_on": []}],
+            }
+        )
+
+        # Security agent response
+        security_response = json.dumps({"findings": []})
 
         return [
             # requirements agent
-            '{"problem": "Test problem", "assumptions": [], "open_questions": [], "risks": []}',
+            requirements_response,
             # design agent
-            '{"openapi_yaml": "openapi: 3.0.0\\ninfo:\\n  title: Test\\n  '
-            'version: 1.0.0", "data_model": "# Data Model\\nTest", '
-            '"tasks": [{"id": "t1", "title": "Task 1", "depends_on": []}]}',
+            design_response,
             # Parallel layer: implement, test_plan, docs (all get same response)
             parallel_response,
             parallel_response,
             parallel_response,
             # tests agent (placeholder handler used instead, doesn't call LLM)
             # security agent
-            '{"findings": []}',
+            security_response,
             # release agent (no-op handler, doesn't call LLM)
         ]
 
@@ -225,8 +288,6 @@ class TestPipelineExecution:
         # Build pipeline with fixed security handler and test handler that skips build
         def _make_test_handler():
             async def handler(ctx):
-                import json
-
                 content = json.dumps({"ok": True, "skipped": True}, indent=2)
                 artifact = ctx.workspace.write("test_report.json", content)
                 return NodeResult(
@@ -300,14 +361,17 @@ class TestPipelineExecution:
         assert (workdir / "design/openapi.yaml").exists()
         assert (workdir / "design/data-model.md").exists()
         assert (workdir / "design.json").exists()
-        assert (workdir / "output.txt").exists()  # implement and test_plan both write here
+        # Implement agent writes Spring Boot files
+        assert (workdir / "src/main/java/com/example/pom.xml").exists()
+        assert (workdir / "src/main/java/com/example/Application.java").exists()
+        assert (workdir / "src/main/java/com/example/Controller.java").exists()
+        assert (workdir / "src/main/resources/application.properties").exists()
+        # test_plan and docs agents also write files (same response)
         assert (workdir / "test_report.json").exists()
-        assert (workdir / "docs/output.txt").exists()  # docs agent writes here (output_dir="docs")
+        assert (workdir / "docs/src/main/java/com/example/pom.xml").exists()
         assert (workdir / "findings.json").exists()
 
         # Verify findings.json is a list (gate-compatible)
-        import json
-
         findings = json.loads((workdir / "findings.json").read_text())
         assert isinstance(findings, list)
 
@@ -323,24 +387,91 @@ class TestPipelineExecution:
 
         # Create FakeClient with responses including analysis
         # Note: parallel agents (implement, test_plan, docs) share responses
-        parallel_response = '{"files": [{"path": "output.txt", "content": "generated content"}]}'
+        # Implement agent requires pom.xml, @SpringBootApplication, and @RestController
+        parallel_response = json.dumps(
+            {
+                "files": [
+                    {
+                        "path": "src/main/java/com/example/pom.xml",
+                        "content": (
+                            '<?xml version="1.0" encoding="UTF-8"?>\n'
+                            "<project>\n"
+                            "  <modelVersion>4.0.0</modelVersion>\n"
+                            "  <groupId>com.example</groupId>\n"
+                            "  <artifactId>test</artifactId>\n"
+                            "  <version>1.0.0</version>\n"
+                            "</project>\n"
+                        ),
+                    },
+                    {
+                        "path": "src/main/java/com/example/Application.java",
+                        "content": (
+                            "package com.example;\n\n"
+                            "import org.springframework.boot.autoconfigure."
+                            "SpringBootApplication;\n\n"
+                            "@SpringBootApplication\n"
+                            "public class Application {}\n"
+                        ),
+                    },
+                    {
+                        "path": "src/main/java/com/example/Controller.java",
+                        "content": (
+                            "package com.example;\n\n"
+                            "import org.springframework.web.bind.annotation.RestController;\n\n"
+                            "@RestController\n"
+                            "public class Controller {}\n"
+                        ),
+                    },
+                    {
+                        "path": "src/main/resources/application.properties",
+                        "content": "server.port=8080\n",
+                    },
+                ]
+            }
+        )
+
+        requirements_response = json.dumps(
+            {
+                "problem": "Add feature",
+                "assumptions": [],
+                "open_questions": [],
+                "risks": [],
+            }
+        )
+
+        analysis_response = json.dumps(
+            {
+                "impacted_files": ["src/main/java/Existing.java"],
+                "impacted_apis": [],
+                "data_flows": [],
+                "risks": [],
+            }
+        )
+
+        design_response = json.dumps(
+            {
+                "openapi_yaml": "openapi: 3.0.0\ninfo:\n  title: Test\n  version: 1.0.0",
+                "data_model": "# Data Model",
+                "tasks": [{"id": "t1", "title": "Task 1", "depends_on": []}],
+            }
+        )
+
+        security_response = json.dumps({"findings": []})
+
         responses = [
             # requirements
-            '{"problem": "Add feature", "assumptions": [], "open_questions": [], "risks": []}',
+            requirements_response,
             # analysis
-            '{"impacted_files": ["src/main/java/Existing.java"], '
-            '"impacted_apis": [], "data_flows": [], "risks": []}',
+            analysis_response,
             # design
-            '{"openapi_yaml": "openapi: 3.0.0\\ninfo:\\n  title: Test\\n  '
-            'version: 1.0.0", "data_model": "# Data Model", '
-            '"tasks": [{"id": "t1", "title": "Task 1", "depends_on": []}]}',
+            design_response,
             # Parallel layer: implement, test_plan, docs
             parallel_response,
             parallel_response,
             parallel_response,
             # tests placeholder (doesn't call LLM)
             # security
-            '{"findings": []}',
+            security_response,
             # release (no-op, doesn't call LLM)
         ]
         fake_client = FakeClient(responses)
@@ -348,8 +479,6 @@ class TestPipelineExecution:
         # Build pipeline with fixed security handler and test handler that skips build
         def _make_test_handler():
             async def handler(ctx):
-                import json
-
                 content = json.dumps({"ok": True, "skipped": True}, indent=2)
                 artifact = ctx.workspace.write("test_report.json", content)
                 return NodeResult(
@@ -409,9 +538,13 @@ class TestPipelineExecution:
         # Verify analysis.json was created
         assert (workdir / "analysis.json").exists()
 
-        # Verify findings.json is a list (gate-compatible)
-        import json
+        # Verify Spring Boot files were created by implement agent
+        assert (workdir / "src/main/java/com/example/pom.xml").exists()
+        assert (workdir / "src/main/java/com/example/Application.java").exists()
+        assert (workdir / "src/main/java/com/example/Controller.java").exists()
+        assert (workdir / "src/main/resources/application.properties").exists()
 
+        # Verify findings.json is a list (gate-compatible)
         findings = json.loads((workdir / "findings.json").read_text())
         assert isinstance(findings, list)
 

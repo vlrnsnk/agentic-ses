@@ -82,7 +82,35 @@ class ImplementAgent(Agent):
             artifact = ctx.workspace.write(file_output.path, file_output.content)
             artifacts.append(artifact)
 
+        # Validate completeness of the Spring Boot application
+        self._validate_completeness(artifacts, ctx.workdir)
+
         return artifacts
+
+    def _validate_completeness(self, artifacts: list[Artifact], workdir) -> None:
+        """Validate that the generated Spring Boot app has all required components."""
+        # Check pom.xml exists
+        has_pom = any(a.path.endswith("pom.xml") for a in artifacts)
+        if not has_pom:
+            raise ValueError("Missing required file: pom.xml")
+
+        # Check for @SpringBootApplication class
+        has_spring_boot_app = False
+        has_rest_controller = False
+
+        for artifact in artifacts:
+            if artifact.path.endswith(".java"):
+                content = (workdir / artifact.path).read_text(encoding="utf-8")
+                if "@SpringBootApplication" in content:
+                    has_spring_boot_app = True
+                if "@RestController" in content:
+                    has_rest_controller = True
+
+        if not has_spring_boot_app:
+            raise ValueError("Missing required component: @SpringBootApplication class")
+
+        if not has_rest_controller:
+            raise ValueError("Missing required component: @RestController class")
 
 
 async def run_implement_agent(ctx: RunContext) -> NodeResult:

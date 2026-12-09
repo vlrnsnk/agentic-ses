@@ -42,6 +42,15 @@ def _make_context(workdir: Path, llm: FakeClient) -> RunContext:
     )
 
 
+def _write_design_and_openapi(workdir: Path):
+    """Helper to write design.json and openapi.yaml."""
+    design = {"tasks": []}
+    (workdir / "design.json").write_text(json.dumps(design))
+    (workdir / "design").mkdir(parents=True, exist_ok=True)
+    openapi_content = "openapi: 3.1.0\ninfo:\n  title: Test\n  version: 1.0.0\npaths: {}"
+    (workdir / "design" / "openapi.yaml").write_text(openapi_content)
+
+
 @pytest.mark.asyncio
 async def test_implement_agent_writes_files():
     """Implement agent should write multiple files from FakeClient output."""
@@ -85,7 +94,7 @@ paths:
         (workdir / "design").mkdir(parents=True, exist_ok=True)
         (workdir / "design" / "openapi.yaml").write_text(openapi_yaml)
 
-        # FakeClient returns 2 files
+        # FakeClient returns 3 files (pom.xml, Application, Controller)
         pom_xml = """<?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -109,6 +118,18 @@ paths:
         </dependency>
     </dependencies>
 </project>
+"""
+        app_java = """package com.example.urlshortener;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
 """
         controller_java = """package com.example.urlshortener;
 
@@ -137,6 +158,10 @@ public class LinkController {
                         "content": pom_xml,
                     },
                     {
+                        "path": "src/main/java/com/example/urlshortener/Application.java",
+                        "content": app_java,
+                    },
+                    {
                         "path": "src/main/java/com/example/urlshortener/LinkController.java",
                         "content": controller_java,
                     },
@@ -150,17 +175,22 @@ public class LinkController {
 
         # Check result
         assert result is not None
-        assert len(result.artifacts) == 2
+        assert len(result.artifacts) == 3
 
-        # Verify the two files exist
+        # Verify the files exist
         artifact_paths = {a.path for a in result.artifacts}
         assert "src/main/java/com/example/urlshortener/pom.xml" in artifact_paths
+        assert "src/main/java/com/example/urlshortener/Application.java" in artifact_paths
         assert "src/main/java/com/example/urlshortener/LinkController.java" in artifact_paths
 
         # Verify file contents
         pom_content = (workdir / "src/main/java/com/example/urlshortener/pom.xml").read_text()
         assert "spring-boot-starter-parent" in pom_content
         assert "<java.version>17</java.version>" in pom_content
+
+        app_path = "src/main/java/com/example/urlshortener/Application.java"
+        app_content = (workdir / app_path).read_text()
+        assert "@SpringBootApplication" in app_content
 
         controller_path = "src/main/java/com/example/urlshortener/LinkController.java"
         controller_content = (workdir / controller_path).read_text()
@@ -295,9 +325,36 @@ async def test_agent_writes_artifacts_with_correct_sha256():
             {
                 "files": [
                     {
-                        "path": "src/main/java/com/example/Test.java",
-                        "content": "public class Test {}",
-                    }
+                        "path": "src/main/java/com/example/pom.xml",
+                        "content": (
+                            '<?xml version="1.0" encoding="UTF-8"?>\n'
+                            "<project>\n"
+                            "  <modelVersion>4.0.0</modelVersion>\n"
+                            "  <groupId>com.example</groupId>\n"
+                            "  <artifactId>test</artifactId>\n"
+                            "  <version>1.0.0</version>\n"
+                            "</project>\n"
+                        ),
+                    },
+                    {
+                        "path": "src/main/java/com/example/Application.java",
+                        "content": (
+                            "package com.example;\n\n"
+                            "import org.springframework.boot.autoconfigure."
+                            "SpringBootApplication;\n\n"
+                            "@SpringBootApplication\n"
+                            "public class Application {}\n"
+                        ),
+                    },
+                    {
+                        "path": "src/main/java/com/example/Controller.java",
+                        "content": (
+                            "package com.example;\n\n"
+                            "import org.springframework.web.bind.annotation.RestController;\n\n"
+                            "@RestController\n"
+                            "public class Controller {}\n"
+                        ),
+                    },
                 ]
             }
         )
@@ -307,14 +364,274 @@ async def test_agent_writes_artifacts_with_correct_sha256():
         result = await run_implement_agent(ctx)
 
         # Verify artifacts
-        assert len(result.artifacts) == 1
-        artifact = result.artifacts[0]
-        assert artifact.path == "src/main/java/com/example/Test.java"
-        assert artifact.sha256 is not None
-        assert len(artifact.sha256) == 64  # SHA256 hex length
+        assert len(result.artifacts) == 3
+        for artifact in result.artifacts:
+            assert artifact.sha256 is not None
+            assert len(artifact.sha256) == 64  # SHA256 hex length
 
-        # Verify file content matches artifact
-        content = (workdir / artifact.path).read_text()
-        from orchestrator.hashing import sha256_text
+            # Verify file content matches artifact
+            content = (workdir / artifact.path).read_text()
+            from orchestrator.hashing import sha256_text
 
-        assert artifact.sha256 == sha256_text(content)
+            assert artifact.sha256 == sha256_text(content)
+
+
+# New completeness validation tests
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_complete_file_set_passes():
+    """Complete Spring Boot file set with pom.xml, @SpringBootApplication,
+    and @RestController should pass."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        pom_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.example</groupId>
+    <artifactId>test-app</artifactId>
+    <version>1.0.0</version>
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.2.0</version>
+    </parent>
+    <properties>
+        <java.version>17</java.version>
+    </properties>
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+    </dependencies>
+</project>
+"""
+        app_java = """package com.example;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
+"""
+        controller_java = """package com.example;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api")
+public class TestController {
+
+    @GetMapping("/hello")
+    public String hello() {
+        return "world";
+    }
+}
+"""
+        props = """server.port=8080
+spring.application.name=test-app
+"""
+        fake_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/pom.xml", "content": pom_xml},
+                    {"path": "src/main/java/com/example/Application.java", "content": app_java},
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                    {"path": "src/main/resources/application.properties", "content": props},
+                ]
+            }
+        )
+        llm = FakeClient([fake_output])
+
+        ctx = _make_context(workdir, llm)
+        result = await run_implement_agent(ctx)
+
+        assert result is not None
+        assert len(result.artifacts) == 4
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_missing_pom_raises():
+    """Missing pom.xml should raise ValueError."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        app_java = """package com.example;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
+"""
+        controller_java = """package com.example;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api")
+public class TestController {
+
+    @GetMapping("/hello")
+    public String hello() {
+        return "world";
+    }
+}
+"""
+        fake_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/Application.java", "content": app_java},
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+        llm = FakeClient([fake_output])
+
+        ctx = _make_context(workdir, llm)
+
+        with pytest.raises(ValueError, match="pom.xml"):
+            await run_implement_agent(ctx)
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_missing_spring_boot_application_raises():
+    """Missing @SpringBootApplication class should raise ValueError."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        pom_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.example</groupId>
+    <artifactId>test-app</artifactId>
+    <version>1.0.0</version>
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.2.0</version>
+    </parent>
+    <properties>
+        <java.version>17</java.version>
+    </properties>
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+    </dependencies>
+</project>
+"""
+        controller_java = """package com.example;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api")
+public class TestController {
+
+    @GetMapping("/hello")
+    public String hello() {
+        return "world";
+    }
+}
+"""
+        fake_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/pom.xml", "content": pom_xml},
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+        llm = FakeClient([fake_output])
+
+        ctx = _make_context(workdir, llm)
+
+        with pytest.raises(ValueError, match="@SpringBootApplication"):
+            await run_implement_agent(ctx)
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_missing_rest_controller_raises():
+    """Missing @RestController class should raise ValueError."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        pom_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.example</groupId>
+    <artifactId>test-app</artifactId>
+    <version>1.0.0</version>
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.2.0</version>
+    </parent>
+    <properties>
+        <java.version>17</java.version>
+    </properties>
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+    </dependencies>
+</project>
+"""
+        app_java = """package com.example;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
+"""
+        fake_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/pom.xml", "content": pom_xml},
+                    {"path": "src/main/java/com/example/Application.java", "content": app_java},
+                ]
+            }
+        )
+        llm = FakeClient([fake_output])
+
+        ctx = _make_context(workdir, llm)
+
+        with pytest.raises(ValueError, match="@RestController"):
+            await run_implement_agent(ctx)
