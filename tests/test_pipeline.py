@@ -302,6 +302,7 @@ class TestPipelineExecution:
         specs, handlers = build_pipeline_with_handlers(
             brownfield=False,
             llm=fake_client,
+            skip_build=True,
             handlers={
                 "security": self._make_security_handler_fixed(fake_client),
                 "tests": _make_test_handler(),
@@ -493,6 +494,7 @@ class TestPipelineExecution:
         specs, handlers = build_pipeline_with_handlers(
             brownfield=True,
             llm=fake_client,
+            skip_build=True,
             handlers={
                 "security": self._make_security_handler_fixed(fake_client),
                 "tests": _make_test_handler(),

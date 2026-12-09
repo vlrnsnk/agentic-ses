@@ -18,7 +18,7 @@ from orchestrator.engine import Engine
 from orchestrator.llm import AnthropicClient, FakeClient, LLMClient, RecordReplayClient
 from orchestrator.metrics import compute_metrics, render_table
 from orchestrator.models import NodeResult
-from orchestrator.pipeline import build_pipeline, build_pipeline_with_handlers
+from orchestrator.pipeline import build_pipeline
 
 
 def _make_skip_build_test_handler() -> callable:
@@ -98,14 +98,11 @@ async def _run_pipeline(
         llm = RecordReplayClient(fake_client, mode="live", fixtures_dir=fixtures_dir)
 
     # Build pipeline
+    specs, handlers = build_pipeline(brownfield=brownfield, llm=llm, skip_build=skip_build)
     if skip_build:
-        # Use test handler that skips build
+        # Override tests handler to skip build
         test_handler = _make_skip_build_test_handler()
-        specs, handlers = build_pipeline_with_handlers(
-            brownfield=brownfield, llm=llm, handlers={"tests": test_handler}
-        )
-    else:
-        specs, handlers = build_pipeline(brownfield=brownfield, llm=llm)
+        handlers["tests"] = test_handler
 
     # Create and run engine
     engine = Engine(

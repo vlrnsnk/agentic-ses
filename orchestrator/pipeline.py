@@ -113,7 +113,7 @@ def _build_release_spec() -> NodeSpec:
     )
 
 
-def _make_tests_handler(llm: LLMClient | None) -> Handler:
+def _make_tests_handler(llm: LLMClient | None, skip_build: bool = False) -> Handler:
     """Create a tests handler that writes test files then runs mvn test."""
 
     async def handler(ctx: RunContext) -> NodeResult:
@@ -124,7 +124,6 @@ def _make_tests_handler(llm: LLMClient | None) -> Handler:
 
         # Then run the build/test
         # Check if skip_build is set via context (for testing)
-        skip_build = getattr(ctx, "skip_build", False)
         build_result = await run_tests(ctx.workdir, skip_build=skip_build)
 
         # Combine results
@@ -174,11 +173,11 @@ def _make_design_handler(llm: LLMClient | None) -> Handler:
     return handler
 
 
-def _make_implement_handler(llm: LLMClient | None) -> Handler:
+def _make_implement_handler(llm: LLMClient | None, skip_build: bool = False) -> Handler:
     """Create an implement handler with LLM baked in."""
 
     async def handler(ctx: RunContext) -> NodeResult:
-        agent = ImplementAgent(llm)
+        agent = ImplementAgent(llm, skip_build=skip_build)
         return await agent.run(ctx)
 
     return handler
@@ -230,13 +229,14 @@ def _make_release_handler(llm: LLMClient | None) -> Handler:
 
 
 def build_pipeline(
-    brownfield: bool, llm: LLMClient | None = None
+    brownfield: bool, llm: LLMClient | None = None, skip_build: bool = False
 ) -> tuple[list[NodeSpec], dict[str, Handler]]:
     """Build the SDLC pipeline specifications and handlers.
 
     Args:
         brownfield: Whether to include the analysis node for brownfield projects.
         llm: LLM client to use for all agents.
+        skip_build: Whether to skip build/compile steps.
 
     Returns:
         Tuple of (specs, handlers) where specs is a list of NodeSpec and
@@ -273,9 +273,9 @@ def build_pipeline(
     handlers: dict[str, Handler] = {
         "requirements": _make_requirements_handler(llm),
         "design": _make_design_handler(llm),
-        "implement": _make_implement_handler(llm),
+        "implement": _make_implement_handler(llm, skip_build=skip_build),
         "test_plan": _make_test_plan_handler(llm),
-        "tests": _make_tests_handler(llm),
+        "tests": _make_tests_handler(llm, skip_build=skip_build),
         "docs": _make_docs_handler(llm),
         "security": _make_security_handler(llm),
         "release": _make_release_handler(llm),
@@ -293,6 +293,7 @@ def build_pipeline_with_handlers(
     brownfield: bool,
     handlers: dict[str, Handler] | None = None,
     llm: LLMClient | None = None,
+    skip_build: bool = False,
 ) -> tuple[list[NodeSpec], dict[str, Handler]]:
     """Build pipeline with optional custom handlers (for testing).
 
@@ -300,11 +301,12 @@ def build_pipeline_with_handlers(
         brownfield: Whether to include the analysis node.
         handlers: Optional custom handlers to override defaults.
         llm: LLM client for default handlers.
+        skip_build: Whether to skip build/compile steps.
 
     Returns:
         Tuple of (specs, handlers).
     """
-    specs, default_handlers = build_pipeline(brownfield, llm)
+    specs, default_handlers = build_pipeline(brownfield, llm, skip_build=skip_build)
 
     if handlers:
         default_handlers.update(handlers)

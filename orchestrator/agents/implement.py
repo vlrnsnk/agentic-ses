@@ -1,6 +1,8 @@
 """Implement agent for the orchestrator."""
 
 import json
+import shutil
+import subprocess
 from typing import TypeVar
 
 from pydantic import BaseModel
@@ -9,6 +11,7 @@ from orchestrator.agents.base import Agent
 from orchestrator.context import RunContext
 from orchestrator.llm.base import LLMClient
 from orchestrator.models import Artifact, NodeResult
+from orchestrator.policy import check_command
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -34,8 +37,10 @@ class ImplementAgent(Agent):
     output_model = ImplementOutput
     model = "claude-haiku-5-5"
 
-    def __init__(self, llm: LLMClient | None = None):
+    def __init__(self, llm: LLMClient | None = None, skip_build: bool = False):
         super().__init__(llm)
+        self.skip_build = skip_build
+        self._last_compile_error: str | None = None
 
     def build_user_prompt(self, ctx: RunContext) -> str:
         """Build user prompt with design and OpenAPI spec."""
@@ -71,6 +76,16 @@ class ImplementAgent(Agent):
             "Produce the structured implementation output as specified.",
         ]
 
+        # Append previous compile error on retry
+        if self._last_compile_error:
+            parts.append("")
+            parts.append(
+                "Your previous attempt failed to compile with this output. "
+                "Fix it and return the complete corrected file set:"
+            )
+            parts.append("")
+            parts.append(self._last_compile_error)
+
         return "\n".join(parts)
 
     async def write_outputs(self, ctx: RunContext, parsed: ImplementOutput) -> list[Artifact]:
@@ -84,6 +99,10 @@ class ImplementAgent(Agent):
 
         # Validate completeness of the Spring Boot application
         self._validate_completeness(artifacts, ctx.workdir)
+
+        # Run compile check unless skip_build is set
+        if not self.skip_build:
+            await self._run_compile_check(ctx.workdir, ctx.audit)
 
         return artifacts
 
@@ -112,8 +131,55 @@ class ImplementAgent(Agent):
         if not has_rest_controller:
             raise ValueError("Missing required component: @RestController class")
 
+    async def _run_compile_check(self, workdir, audit) -> None:
+        """Run mvn compile to verify the generated code compiles."""
+        # Check if mvn is available
+        mvn_path = shutil.which("mvn")
+        if not mvn_path:
+            # Record skipped compile in audit detail
+            audit.append(
+                run_id="",
+                node="implement",
+                decision="retry",  # using retry as a generic decision for recording
+                detail="compile_skipped: mvn not installed",
+            )
+            return
+
+        # Verify command is allowed
+        cmd = ["mvn", "-q", "compile"]
+        cmd_str = " ".join(cmd)
+        violation = check_command(cmd_str)
+        if violation:
+            raise RuntimeError(f"Compile command blocked by policy: {violation.detail}")
+
+        # Run mvn compile
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=workdir,
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+
+            if result.returncode != 0:
+                # Capture first 3000 chars of compiler output
+                error_output = result.stdout + result.stderr
+                truncated_error = error_output[:3000]
+                self._last_compile_error = truncated_error
+                raise RuntimeError(f"Compilation failed:\n{truncated_error}") from None
+
+        except subprocess.TimeoutExpired:
+            self._last_compile_error = "Compilation timed out after 300 seconds"
+            raise RuntimeError(self._last_compile_error) from None
+        except Exception as e:
+            self._last_compile_error = str(e)
+            raise RuntimeError(f"Compile check failed: {e}") from None
+
 
 async def run_implement_agent(ctx: RunContext) -> NodeResult:
     """Handler function for the implement node."""
-    agent = ImplementAgent(ctx.llm)
+    # Get skip_build from context if available
+    skip_build = getattr(ctx, "skip_build", False)
+    agent = ImplementAgent(ctx.llm, skip_build=skip_build)
     return await agent.run(ctx)
