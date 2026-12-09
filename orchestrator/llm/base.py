@@ -25,4 +25,5 @@ class LLMClient(Protocol):
         user: str,
         model: str,
         max_tokens: int = 16000,
+        thinking: bool = False,
     ) -> LLMResponse: ...

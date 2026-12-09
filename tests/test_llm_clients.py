@@ -80,6 +80,35 @@ class TestAnthropicClient:
         assert resp.output_tokens == 5
         assert resp.cost_usd > 0  # cost computed from pricing
         assert resp.stop_reason == "end_turn"
+        # Default call should pass thinking={"type": "disabled"}
+        mock_client.messages.create.assert_called_once()
+        call_kwargs = mock_client.messages.create.call_args.kwargs
+        assert call_kwargs.get("thinking") == {"type": "disabled"}
+
+    @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
+    @patch("orchestrator.llm.anthropic_client.AsyncAnthropic")
+    @pytest.mark.asyncio
+    async def test_complete_thinking_true_does_not_pass_thinking(self, mock_anthropic_class):
+        """When thinking=True, thinking parameter is not passed to the API."""
+        mock_client = AsyncMock()
+        mock_anthropic_class.return_value = mock_client
+
+        mock_message = MagicMock()
+        mock_message.content = [MagicMock(type="text", text="Hello, world!")]
+        mock_message.usage = MagicMock(input_tokens=10, output_tokens=5)
+        mock_message.stop_reason = "end_turn"
+        mock_client.messages.create = AsyncMock(return_value=mock_message)
+
+        client = AnthropicClient()
+        resp = await client.complete(
+            system="sys", user="user", model="claude-haiku-5-5", thinking=True
+        )
+
+        assert resp.text == "Hello, world!"
+        # thinking=True should NOT pass thinking parameter
+        mock_client.messages.create.assert_called_once()
+        call_kwargs = mock_client.messages.create.call_args.kwargs
+        assert "thinking" not in call_kwargs
 
     @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
     @patch("orchestrator.llm.anthropic_client.AsyncAnthropic")

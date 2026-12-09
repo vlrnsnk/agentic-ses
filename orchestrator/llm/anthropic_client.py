@@ -32,13 +32,17 @@ class AnthropicClient:
         user: str,
         model: str,
         max_tokens: int = 16000,
+        thinking: bool = False,
     ) -> LLMResponse:
-        response = await self._client.messages.create(
-            model=model,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-            max_tokens=max_tokens,
-        )
+        kwargs = {
+            "model": model,
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+            "max_tokens": max_tokens,
+        }
+        if not thinking:
+            kwargs["thinking"] = {"type": "disabled"}
+        response = await self._client.messages.create(**kwargs)
 
         # Calculate cost from usage (even if no text content)
         input_tokens = response.usage.input_tokens

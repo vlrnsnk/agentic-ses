@@ -54,6 +54,7 @@ class RecordReplayClient:
         user: str,
         model: str,
         max_tokens: int = 16000,
+        thinking: bool = False,
     ) -> LLMResponse:
         key = self._make_key(model, system, user)
         fixture_path = self._fixture_path(key)
@@ -71,7 +72,7 @@ class RecordReplayClient:
             if self._inner is None:
                 raise ValueError("Inner client required for record mode")
             response = await self._inner.complete(
-                system=system, user=user, model=model, max_tokens=max_tokens
+                system=system, user=user, model=model, max_tokens=max_tokens, thinking=thinking
             )
             # Save fixture
             fixture_data = {
@@ -87,5 +88,5 @@ class RecordReplayClient:
         if self._inner is None:
             raise ValueError("Inner client required for live mode")
         return await self._inner.complete(
-            system=system, user=user, model=model, max_tokens=max_tokens
+            system=system, user=user, model=model, max_tokens=max_tokens, thinking=thinking
         )

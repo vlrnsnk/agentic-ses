@@ -23,6 +23,7 @@ class FakeClient:
         user: str,
         model: str,
         max_tokens: int = 16000,
+        thinking: bool = False,
     ) -> LLMResponse:
         if self._index >= len(self._responses):
             raise IndexError("No more responses available")

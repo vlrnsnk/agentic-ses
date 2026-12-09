@@ -53,6 +53,7 @@ async def complete_structured(
     user: str,
     model: str,
     max_tokens: int = 16000,
+    thinking: bool = False,
 ) -> tuple[T, int, float]:
     """Call LLM and parse/validate JSON output with one repair attempt.
 
@@ -80,6 +81,7 @@ async def complete_structured(
         user=user,
         model=model,
         max_tokens=max_tokens,
+        thinking=thinking,
     )
     total_input_tokens += response.input_tokens
     total_output_tokens += response.output_tokens
@@ -111,6 +113,7 @@ async def complete_structured(
             user=repair_prompt,
             model=model,
             max_tokens=max_tokens,
+            thinking=thinking,
         )
         total_input_tokens += repair_response.input_tokens
         total_output_tokens += repair_response.output_tokens
