@@ -17,6 +17,12 @@ PRICING: Final[dict[str, tuple[float, float]]] = {
     "claude-sonnet-5-5": (2.00, 10.00),  # per million tokens
 }
 
+# Sonnet 5.5 rejects thinking={"type":"disabled"} with a 400 and requires
+# thinking={"type":"between_tools"} to turn thinking off. Haiku 5.5 accepts "disabled".
+THINKING_OFF: Final[dict[str, dict[str, str]]] = {
+    "claude-sonnet-5-5": {"type": "between_tools"},
+}
+
 
 class AnthropicClient:
     """Anthropic API client for LLM completions."""
@@ -43,7 +49,7 @@ class AnthropicClient:
             "max_tokens": max_tokens,
         }
         if not thinking:
-            kwargs["thinking"] = {"type": "disabled"}
+            kwargs["thinking"] = THINKING_OFF.get(model, {"type": "disabled"})
         response = await self._client.messages.create(**kwargs)
 
         # Calculate cost from usage (even if no text content)

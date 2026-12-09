@@ -80,7 +80,7 @@ class TestAnthropicClient:
         assert resp.output_tokens == 5
         assert resp.cost_usd > 0  # cost computed from pricing
         assert resp.stop_reason == "end_turn"
-        # Default call should pass thinking={"type": "disabled"}
+        # Default call should pass thinking={"type": "disabled"} for haiku
         mock_client.messages.create.assert_called_once()
         call_kwargs = mock_client.messages.create.call_args.kwargs
         assert call_kwargs.get("thinking") == {"type": "disabled"}
@@ -233,3 +233,82 @@ class TestAnthropicClient:
         error = exc_info.value
         assert error.tokens == 15  # 10 input + 5 output
         assert error.cost_usd > 0  # Should have cost based on pricing
+
+    @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
+    @patch("orchestrator.llm.anthropic_client.AsyncAnthropic")
+    @pytest.mark.asyncio
+    async def test_complete_sonnet_thinking_false_passes_between_tools(self, mock_anthropic_class):
+        """Sonnet 5.5 with thinking=False passes thinking={'type': 'between_tools'}."""
+        mock_client = AsyncMock()
+        mock_anthropic_class.return_value = mock_client
+
+        mock_message = MagicMock()
+        mock_message.content = [MagicMock(type="text", text="Hello, world!")]
+        mock_message.usage = MagicMock(input_tokens=10, output_tokens=5)
+        mock_message.stop_reason = "end_turn"
+        mock_client.messages.create = AsyncMock(return_value=mock_message)
+
+        client = AnthropicClient()
+        resp = await client.complete(
+            system="sys", user="user", model="claude-sonnet-5-5", thinking=False
+        )
+
+        assert resp.text == "Hello, world!"
+        mock_client.messages.create.assert_called_once()
+        call_kwargs = mock_client.messages.create.call_args.kwargs
+        assert call_kwargs.get("thinking") == {"type": "between_tools"}
+
+    @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
+    @patch("orchestrator.llm.anthropic_client.AsyncAnthropic")
+    @pytest.mark.asyncio
+    async def test_complete_haiku_thinking_false_passes_disabled(self, mock_anthropic_class):
+        """Haiku 5.5 with thinking=False passes thinking={'type': 'disabled'}."""
+        mock_client = AsyncMock()
+        mock_anthropic_class.return_value = mock_client
+
+        mock_message = MagicMock()
+        mock_message.content = [MagicMock(type="text", text="Hello, world!")]
+        mock_message.usage = MagicMock(input_tokens=10, output_tokens=5)
+        mock_message.stop_reason = "end_turn"
+        mock_client.messages.create = AsyncMock(return_value=mock_message)
+
+        client = AnthropicClient()
+        resp = await client.complete(
+            system="sys", user="user", model="claude-haiku-5-5", thinking=False
+        )
+
+        assert resp.text == "Hello, world!"
+        mock_client.messages.create.assert_called_once()
+        call_kwargs = mock_client.messages.create.call_args.kwargs
+        assert call_kwargs.get("thinking") == {"type": "disabled"}
+
+    @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
+    @patch("orchestrator.llm.anthropic_client.AsyncAnthropic")
+    @pytest.mark.asyncio
+    async def test_complete_thinking_true_omits_parameter(self, mock_anthropic_class):
+        """When thinking=True, thinking param is not passed for either model."""
+        mock_client = AsyncMock()
+        mock_anthropic_class.return_value = mock_client
+
+        mock_message = MagicMock()
+        mock_message.content = [MagicMock(type="text", text="Hello, world!")]
+        mock_message.usage = MagicMock(input_tokens=10, output_tokens=5)
+        mock_message.stop_reason = "end_turn"
+        mock_client.messages.create = AsyncMock(return_value=mock_message)
+
+        client = AnthropicClient()
+
+        # Test sonnet
+        await client.complete(system="sys", user="user", model="claude-sonnet-5-5", thinking=True)
+        mock_client.messages.create.assert_called_once()
+        call_kwargs = mock_client.messages.create.call_args.kwargs
+        assert "thinking" not in call_kwargs
+
+        # Reset mock for haiku test
+        mock_client.messages.create.reset_mock()
+
+        # Test haiku
+        await client.complete(system="sys", user="user", model="claude-haiku-5-5", thinking=True)
+        mock_client.messages.create.assert_called_once()
+        call_kwargs = mock_client.messages.create.call_args.kwargs
+        assert "thinking" not in call_kwargs
