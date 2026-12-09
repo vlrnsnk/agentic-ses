@@ -58,6 +58,7 @@ def _build_implement_spec() -> NodeSpec:
         entry_gates=[],
         exit_gates=[],
         mutates=True,
+        max_retries=4,
     )
 
 
@@ -79,6 +80,7 @@ def _build_tests_spec() -> NodeSpec:
         entry_gates=[],
         exit_gates=["tests_passed:test_report.json"],
         mutates=True,
+        max_retries=4,
     )
 
 

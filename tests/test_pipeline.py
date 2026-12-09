@@ -594,7 +594,10 @@ class TestPipelineSpecProperties:
         """All nodes have default max_retries=2 unless specified."""
         specs, _ = build_pipeline(brownfield=False, llm=None)
         for spec in specs:
-            assert spec.max_retries == 2
+            if spec.id in ("implement", "tests"):
+                assert spec.max_retries == 4
+            else:
+                assert spec.max_retries == 2
 
     def test_implement_mutates_true(self):
         """implement node has mutates=True."""
