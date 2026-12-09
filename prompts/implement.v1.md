@@ -16,7 +16,7 @@ Return ONLY a JSON object with the following field:
 ## Required Files
 
 Your implementation MUST include at minimum:
-1. `pom.xml` - Maven project configuration with Spring Boot 3.x, Java 17
+1. `pom.xml` - Maven project configuration with Spring Boot 3.x, Java 17 — **MUST be the first element of the files array; the response is invalid without it**
 2. A class annotated with `@SpringBootApplication` - Application entry point
 3. A class annotated with `@RestController` - REST endpoints per OpenAPI spec
 4. Service - Business logic layer

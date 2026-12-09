@@ -10,8 +10,10 @@ from pydantic import BaseModel
 from orchestrator.agents.base import Agent
 from orchestrator.context import RunContext
 from orchestrator.llm.base import LLMClient
+from orchestrator.llm.structured import StructuredOutputError, complete_structured
 from orchestrator.models import Artifact, NodeResult
 from orchestrator.policy import check_command
+from orchestrator.workspace import PolicyError
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -29,6 +31,20 @@ class ImplementOutput(BaseModel):
     files: list[FileOutput] = []
 
 
+class ImplementAgentError(Exception):
+    """Error raised by the implement agent that carries tokens and cost."""
+
+    def __init__(
+        self,
+        message: str,
+        tokens: int = 0,
+        cost_usd: float = 0.0,
+    ) -> None:
+        super().__init__(message)
+        self.tokens = tokens
+        self.cost_usd = cost_usd
+
+
 class ImplementAgent(Agent):
     """Agent that produces implementation files from design."""
 
@@ -40,7 +56,8 @@ class ImplementAgent(Agent):
     def __init__(self, llm: LLMClient | None = None, skip_build: bool = False):
         super().__init__(llm)
         self.skip_build = skip_build
-        self._last_compile_error: str | None = None
+        self._last_rejection_error: str | None = None
+        self._last_file_paths: list[str] = []
 
     def build_user_prompt(self, ctx: RunContext) -> str:
         """Build user prompt with design and OpenAPI spec."""
@@ -76,15 +93,27 @@ class ImplementAgent(Agent):
             "Produce the structured implementation output as specified.",
         ]
 
-        # Append previous compile error on retry
-        if self._last_compile_error:
+        # Append previous rejection feedback on retry
+        if self._last_rejection_error:
             parts.append("")
-            parts.append(
-                "Your previous attempt failed to compile with this output. "
-                "Fix it and return the complete corrected file set:"
-            )
-            parts.append("")
-            parts.append(self._last_compile_error)
+            if "Compilation failed" in self._last_rejection_error:
+                # Keep compiler-output variant for compile errors
+                parts.append(
+                    "Your previous attempt failed to compile with this output. "
+                    "Fix it and return the complete corrected file set:"
+                )
+                parts.append("")
+                parts.append(self._last_rejection_error)
+            else:
+                # Generalized rejection feedback for all other errors
+                file_paths_str = (
+                    ", ".join(self._last_file_paths) if self._last_file_paths else "none"
+                )
+                parts.append(
+                    f"Your previous attempt was rejected: {self._last_rejection_error}. "
+                    f"The file paths you returned were: {file_paths_str}. "
+                    "Return the complete corrected file set."
+                )
 
         return "\n".join(parts)
 
@@ -175,6 +204,94 @@ class ImplementAgent(Agent):
         except Exception as e:
             self._last_compile_error = str(e)
             raise RuntimeError(f"Compile check failed: {e}") from None
+
+    async def run(self, ctx: RunContext) -> NodeResult:
+        """Run the agent: build prompt, call LLM, validate, write artifacts, audit.
+
+        Overrides base to capture tokens/cost on any error from write_outputs.
+        """
+        system_prompt = self._get_system_prompt()
+        user_prompt = self.build_user_prompt(ctx)
+
+        input_hash = self._compute_input_hash(system_prompt, user_prompt)
+
+        # Call LLM with structured output
+        parsed, total_tokens, total_cost = await complete_structured(
+            client=self.llm,
+            model_cls=self.output_model,
+            system=system_prompt,
+            user=user_prompt,
+            model=self.model,
+        )
+
+        output_text = parsed.model_dump_json()
+        output_hash = self._compute_output_hash(output_text)
+
+        # Store file paths for potential retry feedback
+        self._last_file_paths = [f.path for f in parsed.files]
+
+        try:
+            # Write artifacts
+            artifacts = await self.write_outputs(ctx, parsed)
+        except Exception as e:
+            # Store rejection error for retry feedback (keep _last_file_paths for retry prompt)
+            error_msg = str(e)
+            if "Compilation failed" in error_msg or "Missing required" in error_msg:
+                self._last_rejection_error = error_msg
+            elif isinstance(e, PolicyError):
+                self._last_rejection_error = f"Policy violation: {error_msg}"
+            else:
+                policy_keywords = (
+                    "directory_traversal",
+                    "aws_access_key",
+                    "anthropic_api_key",
+                    "password_assignment",
+                    "env_file",
+                    "git_directory",
+                    "absolute_path",
+                    "network_usage",
+                    "rm_rf",
+                    "git_push_force",
+                    "curl_pipe_shell",
+                    "sudo",
+                    "cost_cap_exceeded",
+                )
+                if any(kw in error_msg for kw in policy_keywords):
+                    self._last_rejection_error = f"Policy violation: {error_msg}"
+                elif "validation" in error_msg.lower() or "ValidationError" in type(e).__name__:
+                    self._last_rejection_error = f"Schema validation error: {error_msg}"
+                else:
+                    self._last_rejection_error = error_msg
+
+            # Wrap with tokens/cost if not already a StructuredOutputError or ImplementAgentError
+            if isinstance(e, (StructuredOutputError, ImplementAgentError)):
+                raise
+            raise ImplementAgentError(error_msg, tokens=total_tokens, cost_usd=total_cost) from e
+
+        # Audit record
+        ctx.audit.append(
+            run_id=ctx.run_id,
+            node=ctx.spec.id,
+            decision="done",
+            agent=self.name,
+            model=self.model,
+            input_hash=input_hash,
+            output_hash=output_hash,
+            tokens=total_tokens,
+            cost_usd=total_cost,
+            detail=f"Agent {self.name} completed successfully",
+        )
+
+        # Clear rejection error on success
+        self._last_rejection_error = None
+        self._last_file_paths = []
+
+        return NodeResult(
+            artifacts=artifacts,
+            tokens=total_tokens,
+            cost_usd=total_cost,
+            summary=f"Agent {self.name} produced {len(artifacts)} artifact(s)",
+        )
 
 
 async def run_implement_agent(ctx: RunContext) -> NodeResult:

@@ -6,13 +6,18 @@ from pathlib import Path
 
 import pytest
 
-from orchestrator.agents.implement import ImplementAgent, ImplementOutput, run_implement_agent
+from orchestrator.agents.implement import (
+    ImplementAgent,
+    ImplementAgentError,
+    ImplementOutput,
+    run_implement_agent,
+)
 from orchestrator.audit import AuditLog
 from orchestrator.context import RunContext
 from orchestrator.llm.fake import FakeClient
 from orchestrator.models import NodeSpec
 from orchestrator.state import RunState as RunStateModel
-from orchestrator.workspace import PolicyError, Workspace
+from orchestrator.workspace import Workspace
 
 
 def _make_context(workdir: Path, llm: FakeClient, skip_build: bool = True) -> RunContext:
@@ -203,7 +208,7 @@ public class LinkController {
 
 @pytest.mark.asyncio
 async def test_implement_agent_path_traversal_raises():
-    """Implement agent should raise PolicyError for path traversal attempt."""
+    """Implement agent should raise ImplementAgentError for path traversal attempt."""
     with tempfile.TemporaryDirectory() as tmpdir:
         workdir = Path(tmpdir)
 
@@ -231,14 +236,22 @@ async def test_implement_agent_path_traversal_raises():
         agent = ImplementAgent(llm)
         agent.build_user_prompt(ctx)
 
-        # Run the agent - should raise PolicyError during write_outputs
-        with pytest.raises(PolicyError):
+        # Run the agent - should raise ImplementAgentError during write_outputs
+        with pytest.raises(ImplementAgentError) as exc_info:
             await agent.run(ctx)
+
+        error = exc_info.value
+        assert "directory_traversal" in str(error)
+        assert error.tokens > 0
+        assert error.cost_usd >= 0.0
+        # Check retry feedback stored on agent
+        assert "Policy violation" in agent._last_rejection_error
+        assert "directory_traversal" in agent._last_rejection_error
 
 
 @pytest.mark.asyncio
 async def test_implement_agent_secret_in_content_raises():
-    """Implement agent should raise PolicyError for secret in file content."""
+    """Implement agent should raise ImplementAgentError for secret in file content."""
     with tempfile.TemporaryDirectory() as tmpdir:
         workdir = Path(tmpdir)
 
@@ -271,9 +284,17 @@ async def test_implement_agent_secret_in_content_raises():
 
         agent = ImplementAgent(llm)
 
-        # Run the agent - should raise PolicyError during write_outputs
-        with pytest.raises(PolicyError):
+        # Run the agent - should raise ImplementAgentError during write_outputs
+        with pytest.raises(ImplementAgentError) as exc_info:
             await agent.run(ctx)
+
+        error = exc_info.value
+        assert "aws_access_key" in str(error)
+        assert error.tokens > 0
+        assert error.cost_usd >= 0.0
+        # Check retry feedback stored on agent
+        assert "Policy violation" in agent._last_rejection_error
+        assert "aws_access_key" in agent._last_rejection_error
 
 
 @pytest.mark.asyncio
@@ -467,7 +488,7 @@ spring.application.name=test-app
 
 @pytest.mark.asyncio
 async def test_implement_agent_missing_pom_raises():
-    """Missing pom.xml should raise ValueError."""
+    """Missing pom.xml should raise ImplementAgentError."""
     with tempfile.TemporaryDirectory() as tmpdir:
         workdir = Path(tmpdir)
         _write_design_and_openapi(workdir)
@@ -513,13 +534,18 @@ public class TestController {
 
         ctx = _make_context(workdir, llm)
 
-        with pytest.raises(ValueError, match="pom.xml"):
+        with pytest.raises(ImplementAgentError) as exc_info:
             await run_implement_agent(ctx)
+
+        error = exc_info.value
+        assert "pom.xml" in str(error)
+        assert error.tokens > 0
+        assert error.cost_usd >= 0.0
 
 
 @pytest.mark.asyncio
 async def test_implement_agent_missing_spring_boot_application_raises():
-    """Missing @SpringBootApplication class should raise ValueError."""
+    """Missing @SpringBootApplication class should raise ImplementAgentError."""
     with tempfile.TemporaryDirectory() as tmpdir:
         workdir = Path(tmpdir)
         _write_design_and_openapi(workdir)
@@ -577,13 +603,18 @@ public class TestController {
 
         ctx = _make_context(workdir, llm)
 
-        with pytest.raises(ValueError, match="@SpringBootApplication"):
+        with pytest.raises(ImplementAgentError) as exc_info:
             await run_implement_agent(ctx)
+
+        error = exc_info.value
+        assert "@SpringBootApplication" in str(error)
+        assert error.tokens > 0
+        assert error.cost_usd >= 0.0
 
 
 @pytest.mark.asyncio
 async def test_implement_agent_missing_rest_controller_raises():
-    """Missing @RestController class should raise ValueError."""
+    """Missing @RestController class should raise ImplementAgentError."""
     with tempfile.TemporaryDirectory() as tmpdir:
         workdir = Path(tmpdir)
         _write_design_and_openapi(workdir)
@@ -636,8 +667,13 @@ public class Application {
 
         ctx = _make_context(workdir, llm)
 
-        with pytest.raises(ValueError, match="@RestController"):
+        with pytest.raises(ImplementAgentError) as exc_info:
             await run_implement_agent(ctx)
+
+        error = exc_info.value
+        assert "@RestController" in str(error)
+        assert error.tokens > 0
+        assert error.cost_usd >= 0.0
 
 
 # ===== Compile check tests =====
@@ -906,11 +942,12 @@ public class TestController {
             call_count["count"] += 1
             if call_count["count"] == 1:
                 # First call: simulate compile failure
-                self._last_compile_error = (
+                error_msg = (
+                    "Compilation failed:\n"
                     "[ERROR] TestController.java:10: error: missing return statement\n"
                     "[ERROR] 1 error"
                 )
-                raise RuntimeError(f"Compilation failed:\n{self._last_compile_error}") from None
+                raise RuntimeError(error_msg) from None
             # Second call: success (no exception)
 
         # Patch the method
@@ -932,29 +969,27 @@ public class TestController {
             agent = ImplementAgent(llm, skip_build=False)
 
             # First attempt - should fail
-            try:
+            with pytest.raises(ImplementAgentError, match="Compilation failed"):
                 await agent.run(ctx)
-            except RuntimeError as e:
-                assert "Compilation failed" in str(e)
-                assert "missing return statement" in str(e)
-            else:
-                raise AssertionError("Expected compile failure")
 
             # Check that error was stored
-            assert agent._last_compile_error is not None
-            assert "missing return statement" in agent._last_compile_error
+            assert agent._last_rejection_error is not None
+            assert "Compilation failed" in agent._last_rejection_error
+            assert "missing return statement" in agent._last_rejection_error
 
             # Second attempt - build prompt should include the error
             prompt = agent.build_user_prompt(ctx)
             assert "previous attempt failed to compile" in prompt
             assert "missing return statement" in prompt
+            # Should NOT contain the generalized "file paths you returned were" for compile errors
+            assert "file paths you returned were" not in prompt
 
             # Now run with good output (simulating retry with corrected code)
             # We need a new agent with the good output
             llm2 = FakeClient([good_output])
             agent2 = ImplementAgent(llm2, skip_build=False)
             # Manually set the last error to simulate retry
-            agent2._last_compile_error = agent._last_compile_error
+            agent2._last_rejection_error = agent._last_rejection_error
 
             ctx2 = _make_context(workdir, llm2, skip_build=False)
             result = await agent2.run(ctx2)
@@ -965,3 +1000,441 @@ public class TestController {
         finally:
             # Restore original method
             ImplementAgent._run_compile_check = original_compile_check
+
+
+# ===== Generalized retry feedback tests =====
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_retry_feedback_missing_pom():
+    """First response lacks pom.xml; second includes it with rejection feedback."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        # First response: missing pom.xml
+        app_java = """package com.example;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
+"""
+        controller_java = """package com.example;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api")
+public class TestController {
+
+    @GetMapping("/hello")
+    public String hello() {
+        return "world";
+    }
+}
+"""
+        bad_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/Application.java", "content": app_java},
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+
+        # Second response: includes pom.xml
+        pom_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<project>
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.example</groupId>
+    <artifactId>test-app</artifactId>
+    <version>1.0.0</version>
+</project>
+"""
+        good_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/pom.xml", "content": pom_xml},
+                    {"path": "src/main/java/com/example/Application.java", "content": app_java},
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+
+        llm = FakeClient([bad_output, good_output])
+        agent = ImplementAgent(llm, skip_build=True)
+
+        ctx = _make_context(workdir, llm, skip_build=True)
+
+        # First attempt - should fail with missing pom.xml
+        with pytest.raises(ImplementAgentError) as exc_info:
+            await agent.run(ctx)
+
+        error = exc_info.value
+        assert "pom.xml" in str(error)
+        assert error.tokens > 0
+        assert error.cost_usd >= 0.0
+
+        # Check that rejection error and file paths were stored
+        assert agent._last_rejection_error is not None
+        assert "pom.xml" in agent._last_rejection_error
+        assert len(agent._last_file_paths) == 2
+        assert "src/main/java/com/example/Application.java" in agent._last_file_paths
+        assert "src/main/java/com/example/TestController.java" in agent._last_file_paths
+
+        # Second attempt - build prompt should include rejection feedback and file paths
+        prompt = agent.build_user_prompt(ctx)
+        assert "previous attempt was rejected" in prompt
+        assert "pom.xml" in prompt
+        assert "src/main/java/com/example/Application.java" in prompt
+        assert "src/main/java/com/example/TestController.java" in prompt
+        assert "Return the complete corrected file set" in prompt
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_retry_feedback_missing_spring_boot_app():
+    """First response lacks @SpringBootApplication; second includes it."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        pom_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<project>
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.example</groupId>
+    <artifactId>test-app</artifactId>
+    <version>1.0.0</version>
+</project>
+"""
+        controller_java = """package com.example;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api")
+public class TestController {
+
+    @GetMapping("/hello")
+    public String hello() {
+        return "world";
+    }
+}
+"""
+        bad_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/pom.xml", "content": pom_xml},
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+
+        app_java = """package com.example;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
+"""
+        good_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/pom.xml", "content": pom_xml},
+                    {"path": "src/main/java/com/example/Application.java", "content": app_java},
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+
+        llm = FakeClient([bad_output, good_output])
+        agent = ImplementAgent(llm, skip_build=True)
+
+        ctx = _make_context(workdir, llm, skip_build=True)
+
+        # First attempt - should fail with missing @SpringBootApplication
+        with pytest.raises(ImplementAgentError) as exc_info:
+            await agent.run(ctx)
+
+        error = exc_info.value
+        assert "@SpringBootApplication" in str(error)
+        assert error.tokens > 0
+        assert error.cost_usd >= 0.0
+
+        # Check that rejection error and file paths were stored
+        assert agent._last_rejection_error is not None
+        assert "@SpringBootApplication" in agent._last_rejection_error
+        assert len(agent._last_file_paths) == 2
+
+        # Second attempt - build prompt should include rejection feedback
+        prompt = agent.build_user_prompt(ctx)
+        assert "previous attempt was rejected" in prompt
+        assert "@SpringBootApplication" in prompt
+        assert "src/main/java/com/example/pom.xml" in prompt
+        assert "src/main/java/com/example/TestController.java" in prompt
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_error_carries_tokens_and_cost():
+    """Errors raised by the agent must carry tokens and cost_usd for LLM calls already made."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        # Response missing pom.xml (will trigger ValueError in write_outputs)
+        app_java = """package com.example;
+
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {}
+"""
+        controller_java = """package com.example;
+
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class TestController {}
+"""
+        bad_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/Application.java", "content": app_java},
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+
+        llm = FakeClient([bad_output])
+        agent = ImplementAgent(llm, skip_build=True)
+
+        ctx = _make_context(workdir, llm, skip_build=True)
+
+        # Run should raise ImplementAgentError with tokens and cost
+        with pytest.raises(ImplementAgentError) as exc_info:
+            await agent.run(ctx)
+
+        error = exc_info.value
+        assert isinstance(error, ImplementAgentError)
+        assert error.tokens > 0
+        assert error.cost_usd >= 0.0
+        assert "pom.xml" in str(error)
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_policy_error_carries_tokens_and_cost():
+    """PolicyError raised during write_outputs should be wrapped with tokens and cost."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        # Response with path traversal (will trigger PolicyError in workspace.write)
+        pom_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<project>
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.example</groupId>
+    <artifactId>test-app</artifactId>
+    <version>1.0.0</version>
+</project>
+"""
+        bad_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/pom.xml", "content": pom_xml},
+                    {"path": "../evil", "content": "malicious"},
+                ]
+            }
+        )
+
+        llm = FakeClient([bad_output])
+        agent = ImplementAgent(llm, skip_build=True)
+
+        ctx = _make_context(workdir, llm, skip_build=True)
+
+        # Run should raise ImplementAgentError with tokens and cost
+        with pytest.raises(ImplementAgentError) as exc_info:
+            await agent.run(ctx)
+
+        error = exc_info.value
+        assert isinstance(error, ImplementAgentError)
+        assert error.tokens > 0
+        assert error.cost_usd >= 0.0
+        assert "directory_traversal" in str(error)
+        # Check retry feedback stored on agent
+        assert "Policy violation" in agent._last_rejection_error
+        assert "directory_traversal" in agent._last_rejection_error
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_compile_error_uses_compiler_variant():
+    """Compile errors should use the compiler-output variant in retry prompt."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        pom_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<project>
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.example</groupId>
+    <artifactId>test-app</artifactId>
+    <version>1.0.0</version>
+</project>
+"""
+        app_java = """package com.example;
+
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {}
+"""
+        controller_java = """package com.example;
+
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class TestController {}
+"""
+        bad_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/pom.xml", "content": pom_xml},
+                    {"path": "src/main/java/com/example/Application.java", "content": app_java},
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+
+        llm = FakeClient([bad_output])
+        agent = ImplementAgent(llm, skip_build=False)
+
+        ctx = _make_context(workdir, llm, skip_build=False)
+
+        # Mock compile check to simulate failure
+        original_compile_check = ImplementAgent._run_compile_check
+
+        async def mock_compile_check(self, workdir, audit):
+            error_msg = (
+                "Compilation failed:\n"
+                "[ERROR] TestController.java:10: error: missing return statement"
+            )
+            raise RuntimeError(error_msg) from None
+
+        ImplementAgent._run_compile_check = mock_compile_check
+
+        try:
+            with pytest.raises(ImplementAgentError, match="Compilation failed"):
+                await agent.run(ctx)
+
+            # Check that compile error was stored
+            assert agent._last_rejection_error is not None
+            assert "Compilation failed" in agent._last_rejection_error
+
+            # Next prompt should use compiler-output variant
+            prompt = agent.build_user_prompt(ctx)
+            assert "previous attempt failed to compile" in prompt
+            assert "missing return statement" in prompt
+            # Should NOT contain the generalized "file paths you returned were" for compile errors
+            assert "file paths you returned were" not in prompt
+
+        finally:
+            ImplementAgent._run_compile_check = original_compile_check
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_success_clears_rejection_state():
+    """On successful run, rejection error and file paths should be cleared."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        pom_xml = """<?xml version="1.0" encoding="UTF-8"?>
+<project>
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.example</groupId>
+    <artifactId>test-app</artifactId>
+    <version>1.0.0</version>
+</project>
+"""
+        app_java = """package com.example;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
+"""
+        controller_java = """package com.example;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api")
+public class TestController {
+
+    @GetMapping("/hello")
+    public String hello() {
+        return "world";
+    }
+}
+"""
+        good_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/pom.xml", "content": pom_xml},
+                    {"path": "src/main/java/com/example/Application.java", "content": app_java},
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+
+        llm = FakeClient([good_output])
+        agent = ImplementAgent(llm, skip_build=True)
+
+        ctx = _make_context(workdir, llm, skip_build=True)
+
+        # Manually set rejection state to simulate previous failure
+        agent._last_rejection_error = "Some previous error"
+        agent._last_file_paths = ["src/main/java/com/example/OldFile.java"]
+
+        result = await agent.run(ctx)
+
+        assert result is not None
+        assert len(result.artifacts) == 3
+        # State should be cleared on success
+        assert agent._last_rejection_error is None
+        assert agent._last_file_paths == []
