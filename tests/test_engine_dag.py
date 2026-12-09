@@ -175,7 +175,12 @@ class TestEngineDAG:
     async def test_diamond_failure_in_b_leaves_d_pending(
         self, workdir: Path, diamond_specs: list[NodeSpec]
     ):
-        """In diamond, failure in b triggers safe-stop, leaving c and d PENDING."""
+        """In diamond, failure in b triggers safe-stop, leaving c and d PENDING.
+
+        Note: With parallel execution, both b and c are in the same layer (both depend on a),
+        so they run concurrently. Both handlers execute before the failure is detected.
+        c's handler runs but its result is rolled back when b fails.
+        """
         execution_order: list[str] = []
 
         def handler_factory(node_id: str):
@@ -217,8 +222,9 @@ class TestEngineDAG:
         assert final_state.nodes["a"].status == Status.DONE
         # b should be FAILED (safe_stop triggered)
         assert final_state.nodes["b"].status == Status.FAILED
-        # c and d remain PENDING because safe_stop ends the run
+        # c is rolled back to PENDING (its handler ran but result was rolled back)
         assert final_state.nodes["c"].status == Status.PENDING
+        # d never runs (depends on b and c, but b failed and c rolled back)
         assert final_state.nodes["d"].status == Status.PENDING
 
         # Safe stop should be triggered
@@ -226,11 +232,15 @@ class TestEngineDAG:
         assert "retries exhausted" in final_state.safe_stop
         assert "b" in final_state.safe_stop
 
-        # Order: a first, then b (fails and triggers safe-stop)
+        # Order: a first, then b and c run concurrently (order may vary)
         assert execution_order[0] == "a"
         assert "b" in execution_order
-        assert "c" not in execution_order  # safe-stop prevents c from running
+        assert "c" in execution_order  # c runs in parallel with b before failure detected
         assert "d" not in execution_order
+
+        # b and c run after a (both are in the same layer)
+        assert execution_order.index("a") < execution_order.index("b")
+        assert execution_order.index("a") < execution_order.index("c")
 
     @pytest.mark.asyncio
     async def test_empty_graph_returns_state(self, workdir: Path):
