@@ -53,7 +53,7 @@ class RecordReplayClient:
         system: str,
         user: str,
         model: str,
-        max_tokens: int = 4000,
+        max_tokens: int = 16000,
     ) -> LLMResponse:
         key = self._make_key(model, system, user)
         fixture_path = self._fixture_path(key)

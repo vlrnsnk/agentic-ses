@@ -94,9 +94,9 @@ class Engine:
     async def run_node(self, node_id: str) -> bool
 
 # orchestrator/llm/base.py
-class LLMResponse(BaseModel): text: str; input_tokens: int; output_tokens: int; cost_usd: float
+class LLMResponse(BaseModel): text: str; input_tokens: int; output_tokens: int; cost_usd: float; stop_reason: str = ""
 class LLMClient(Protocol):
-    def complete(self, *, system: str, user: str, model: str, max_tokens: int = 4000) -> LLMResponse: ...
+    def complete(self, *, system: str, user: str, model: str, max_tokens: int = 16000) -> LLMResponse: ...
 
 # orchestrator/agents/base.py
 class Agent:

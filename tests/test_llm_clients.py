@@ -67,6 +67,7 @@ class TestAnthropicClient:
         mock_message = MagicMock()
         mock_message.content = [MagicMock(type="text", text="Hello, world!")]
         mock_message.usage = MagicMock(input_tokens=10, output_tokens=5)
+        mock_message.stop_reason = "end_turn"
         mock_client.messages.create = AsyncMock(return_value=mock_message)
 
         client = AnthropicClient()
@@ -77,6 +78,7 @@ class TestAnthropicClient:
         assert resp.input_tokens == 10
         assert resp.output_tokens == 5
         assert resp.cost_usd > 0  # cost computed from pricing
+        assert resp.stop_reason == "end_turn"
 
     @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
     @patch("orchestrator.llm.anthropic_client.AsyncAnthropic")
@@ -89,6 +91,7 @@ class TestAnthropicClient:
         mock_message = MagicMock()
         mock_message.content = [MagicMock(type="text", text="Test response")]
         mock_message.usage = MagicMock(input_tokens=1_000_000, output_tokens=1_000_000)
+        mock_message.stop_reason = "end_turn"
         mock_client.messages.create = AsyncMock(return_value=mock_message)
 
         client = AnthropicClient()
@@ -99,6 +102,7 @@ class TestAnthropicClient:
         # Total = 0.10 + 0.50 = 0.60
         expected_cost = 0.60
         assert abs(resp.cost_usd - expected_cost) < 0.01
+        assert resp.stop_reason == "end_turn"
 
     @patch.dict(os.environ, {}, clear=True)
     def test_missing_api_key_raises(self):
@@ -119,12 +123,14 @@ class TestAnthropicClient:
         mock_message = MagicMock()
         mock_message.content = [thinking_block, text_block]
         mock_message.usage = MagicMock(input_tokens=10, output_tokens=5)
+        mock_message.stop_reason = "end_turn"
         mock_client.messages.create = AsyncMock(return_value=mock_message)
 
         client = AnthropicClient()
         resp = await client.complete(system="sys", user="user", model="claude-haiku-5-5")
 
         assert resp.text == "Hello, world!"
+        assert resp.stop_reason == "end_turn"
 
     @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
     @patch("orchestrator.llm.anthropic_client.AsyncAnthropic")
@@ -139,12 +145,14 @@ class TestAnthropicClient:
         mock_message = MagicMock()
         mock_message.content = [text_block1, text_block2]
         mock_message.usage = MagicMock(input_tokens=10, output_tokens=5)
+        mock_message.stop_reason = "end_turn"
         mock_client.messages.create = AsyncMock(return_value=mock_message)
 
         client = AnthropicClient()
         resp = await client.complete(system="sys", user="user", model="claude-haiku-5-5")
 
         assert resp.text == "Hello, world!"
+        assert resp.stop_reason == "end_turn"
 
     @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test-key"})
     @patch("orchestrator.llm.anthropic_client.AsyncAnthropic")
@@ -158,6 +166,7 @@ class TestAnthropicClient:
         mock_message = MagicMock()
         mock_message.content = [thinking_block]
         mock_message.usage = MagicMock(input_tokens=10, output_tokens=5)
+        mock_message.stop_reason = "end_turn"
         mock_client.messages.create = AsyncMock(return_value=mock_message)
 
         client = AnthropicClient()

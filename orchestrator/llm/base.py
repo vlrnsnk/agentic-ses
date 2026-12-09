@@ -12,6 +12,7 @@ class LLMResponse(BaseModel):
     input_tokens: int
     output_tokens: int
     cost_usd: float
+    stop_reason: str = ""
 
 
 class LLMClient(Protocol):
@@ -23,5 +24,5 @@ class LLMClient(Protocol):
         system: str,
         user: str,
         model: str,
-        max_tokens: int = 4000,
+        max_tokens: int = 16000,
     ) -> LLMResponse: ...

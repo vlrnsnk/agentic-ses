@@ -18,6 +18,71 @@ class NestedOutput(BaseModel):
 
 
 @pytest.mark.asyncio
+async def test_truncated_at_max_tokens_raises_without_repair():
+    """Test that stop_reason='max_tokens' raises error without repair attempt."""
+    # Response truncated at max_tokens - should NOT attempt repair
+    client = FakeClient([('{"name": "truncated', "max_tokens")])
+
+    with pytest.raises(StructuredOutputError, match="output truncated at max_tokens"):
+        await complete_structured(
+            client=client,
+            model_cls=SimpleOutput,
+            system="",
+            user="",
+            model="fake",
+        )
+
+    # Verify only one call was made (no repair)
+    assert client._index == 1
+
+
+@pytest.mark.asyncio
+async def test_normal_response_still_works():
+    """Test that normal responses (stop_reason='') still work correctly."""
+    client = FakeClient([('{"name": "normal", "value": 42}', "")])
+
+    result, tokens, cost = await complete_structured(
+        client=client,
+        model_cls=SimpleOutput,
+        system="",
+        user="",
+        model="fake",
+    )
+
+    assert result.name == "normal"
+    assert result.value == 42
+    assert cost == 0.0
+    assert tokens > 0
+    # Verify only one call was made
+    assert client._index == 1
+
+
+@pytest.mark.asyncio
+async def test_stop_reason_end_turn_works():
+    """Test that stop_reason='end_turn' (normal completion) allows repair if needed."""
+    # First response malformed with end_turn, second valid - repair should happen
+    client = FakeClient(
+        [
+            ('{"name": "bad", "value": "not an int"}', "end_turn"),  # Invalid but not truncated
+            ('{"name": "fixed", "value": 123}', "end_turn"),  # Valid after repair
+        ]
+    )
+
+    result, tokens, cost = await complete_structured(
+        client=client,
+        model_cls=SimpleOutput,
+        system="",
+        user="",
+        model="fake",
+    )
+
+    assert result.name == "fixed"
+    assert result.value == 123
+    # Two calls made: initial + repair
+    assert client._index == 2
+
+
+@pytest.mark.asyncio
 async def test_clean_json():
     """Test parsing clean JSON without fences."""
     client = FakeClient(['{"name": "test", "value": 42}'])

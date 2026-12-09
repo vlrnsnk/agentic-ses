@@ -44,7 +44,7 @@ async def complete_structured(
     system: str,
     user: str,
     model: str,
-    max_tokens: int = 4000,
+    max_tokens: int = 16000,
 ) -> tuple[T, int, float]:
     """Call LLM and parse/validate JSON output with one repair attempt.
 
@@ -76,6 +76,12 @@ async def complete_structured(
     total_input_tokens += response.input_tokens
     total_output_tokens += response.output_tokens
     total_cost += response.cost_usd
+
+    # If output was truncated at max_tokens, don't attempt repair (truncated JSON is not repairable)
+    if response.stop_reason == "max_tokens":
+        raise StructuredOutputError(
+            "output truncated at max_tokens; raise max_tokens or shorten the output"
+        )
 
     json_text = _extract_json(response.text)
 
