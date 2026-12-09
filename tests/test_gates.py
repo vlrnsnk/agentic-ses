@@ -129,7 +129,33 @@ def test_tests_passed_fail_missing_file(tmp_path: Path):
     ctx = make_context(tmp_path)
     result = GATES["tests_passed"](ctx, "missing.json")
     assert result.ok is False
-    assert "not found" in result.reason
+    assert result.reason == "test_report.json missing"
+
+
+def test_tests_passed_fail_includes_excerpt(tmp_path: Path):
+    """Test that tests_passed gate includes output_excerpt (first 500 chars) in reason."""
+    ctx = make_context(tmp_path)
+    long_output = "x" * 1000  # 1000 chars
+    report = {"ok": False, "output_excerpt": long_output}
+    (tmp_path / "test_report.json").write_text(json.dumps(report))
+    result = GATES["tests_passed"](ctx, "test_report.json")
+    assert result.ok is False
+    # Should include first 500 chars of excerpt
+    assert "x" * 500 in result.reason
+    assert len(result.reason) >= 500
+
+
+def test_tests_passed_fail_excerpt_truncated_to_500(tmp_path: Path):
+    """Test that tests_passed gate truncates excerpt to 500 chars."""
+    ctx = make_context(tmp_path)
+    long_output = "A" * 600 + "B" * 400  # 1000 chars, first 500 are 'A's
+    report = {"ok": False, "output_excerpt": long_output}
+    (tmp_path / "test_report.json").write_text(json.dumps(report))
+    result = GATES["tests_passed"](ctx, "test_report.json")
+    assert result.ok is False
+    # Should only include first 500 chars
+    assert "A" * 500 in result.reason
+    assert "B" not in result.reason  # B starts at position 600, should not be in first 500
 
 
 def test_no_high_findings_pass_empty(tmp_path: Path):

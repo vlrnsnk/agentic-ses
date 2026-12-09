@@ -210,3 +210,68 @@ def test_write_git_dir_raises():
             ws.write(".git/config", "evil")
 
         assert exc_info.value.violation.rule == "git_directory"
+
+
+def test_rollback_preserves_gitignored_logs():
+    """Test that files in gitignored logs/ directory survive rollback.
+
+    The .gitignore contains 'logs/' so git clean -fd does not remove them.
+    Normal untracked files created AFTER checkpoint should be removed by rollback.
+    """
+    with tempfile.TemporaryDirectory() as tmpdir:
+        root = Path(tmpdir)
+        ws = Workspace(root)
+        ws.init()
+
+        # Write an initial file to have something to checkpoint
+        ws.write("initial.txt", "initial")
+        sha = ws.checkpoint("initial")
+
+        # Write a file to logs/ directory (gitignored) AFTER checkpoint
+        logs_dir = root / "logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        (logs_dir / "build.log").write_text("build output")
+
+        # Write a normal untracked file AFTER checkpoint
+        (root / "normal_file.txt").write_text("normal content")
+
+        # Write a tracked file via ws.write AFTER checkpoint
+        ws.write("new_file.txt", "new content")
+
+        # Write another logs file AFTER checkpoint
+        (logs_dir / "another.log").write_text("more build output")
+
+        # Verify files exist before rollback
+        assert (root / "normal_file.txt").exists()
+        assert (logs_dir / "build.log").exists()
+        assert (logs_dir / "another.log").exists()
+        assert (root / "new_file.txt").exists()
+
+        # Rollback to checkpoint
+        ws.rollback(sha)
+
+        # normal_file.txt was untracked and not ignored, created after checkpoint -> should be gone
+        assert not (root / "normal_file.txt").exists(), (
+            "Normal untracked file created after checkpoint should be removed by rollback"
+        )
+
+        # new_file.txt was tracked after checkpoint -> should be gone
+        assert not (root / "new_file.txt").exists(), (
+            "Tracked file created after checkpoint should be removed by rollback"
+        )
+
+        # initial.txt should still exist (from checkpoint)
+        assert (root / "initial.txt").exists()
+
+        # Files in logs/ should survive because they're gitignored
+        assert (logs_dir / "build.log").exists(), "logs/ file should survive rollback"
+        assert (logs_dir / "another.log").exists(), (
+            "logs/ file created after checkpoint should survive rollback"
+        )
+        assert (logs_dir / "build.log").read_text() == "build output"
+        assert (logs_dir / "another.log").read_text() == "more build output"
+
+        # Verify .gitignore exists and contains logs/
+        gitignore = root / ".gitignore"
+        assert gitignore.exists()
+        assert "logs/" in gitignore.read_text()

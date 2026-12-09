@@ -12,7 +12,7 @@ from orchestrator.context import Handler, RunContext
 from orchestrator.gates import run_gates
 from orchestrator.graph import Graph
 from orchestrator.hashing import sha256_file
-from orchestrator.models import NodeResult, NodeSpec, Status
+from orchestrator.models import GateResult, NodeResult, NodeSpec, Status
 from orchestrator.policy import check_cost
 from orchestrator.state import NodeState, RunState
 from orchestrator.workspace import PolicyError, Workspace
@@ -187,16 +187,18 @@ class Engine:
         )
         await self._save_state()
 
-    async def _run_gates(self, ctx: RunContext, gate_specs: list[str]) -> tuple[bool, bool]:
-        """Run gates and return (all_passed, paused).
+    async def _run_gates(
+        self, ctx: RunContext, gate_specs: list[str]
+    ) -> tuple[bool, bool, GateResult | None]:
+        """Run gates and return (all_passed, paused, failed_gate_result).
 
         Returns:
-            (True, False) if all gates pass
-            (False, True) if a gate has pause=True
-            (False, False) if a gate fails (ok=False)
+            (True, False, None) if all gates pass
+            (False, True, pause_result) if a gate has pause=True
+            (False, False, failed_result) if a gate fails (ok=False)
         """
         if not gate_specs:
-            return True, False
+            return True, False, None
 
         results = run_gates(ctx, gate_specs)
         for result in results:
@@ -211,7 +213,7 @@ class Engine:
                 )
                 self._state.paused = result.reason
                 await self._save_state()
-                return False, True
+                return False, True, result
             if not result.ok:
                 # Audit gate failure
                 await self._audit_append(
@@ -221,8 +223,8 @@ class Engine:
                     detail=result.reason,
                 )
                 await self._save_state()
-                return False, False
-        return True, False
+                return False, False, result
+        return True, False, None
 
     async def _run_handler_with_retry(
         self, node_id: str, spec: NodeSpec, ctx: RunContext, is_mutating: bool
@@ -356,7 +358,7 @@ class Engine:
                     return False, None, None
 
             # Handler succeeded - run exit gates
-            gates_passed, gates_paused = await self._run_gates(ctx, spec.exit_gates)
+            gates_passed, gates_paused, failed_gate = await self._run_gates(ctx, spec.exit_gates)
             if not gates_passed:
                 if gates_paused:
                     if commit_state:
@@ -364,6 +366,7 @@ class Engine:
                         await self._save_state()
                     return False, None, "paused"
                 # Exit gate failed - rollback if we have a checkpoint before retry/fail
+                gate_reason = failed_gate.reason if failed_gate else "Unknown gate failure"
                 if checkpoint_sha is not None:
                     self._workspace.rollback(checkpoint_sha)
                     if commit_state:
@@ -371,7 +374,7 @@ class Engine:
                             run_id=self._run_id,
                             node=node_id,
                             decision="rollback",
-                            detail="Exit gate failed, rolled back to checkpoint",
+                            detail=f"Exit gate failed: {gate_reason}, rolled back to checkpoint",
                         )
                 # Check if we can retry
                 if local_attempts < spec.max_retries:
@@ -383,7 +386,8 @@ class Engine:
                             node=node_id,
                             decision="retry",
                             detail=(
-                                f"Exit gate failed (attempt {local_attempts}/{spec.max_retries})"
+                                f"Exit gate failed (attempt {local_attempts}/{spec.max_retries}): "
+                                f"{gate_reason}"
                             ),
                         )
                         await self._save_state()
@@ -392,7 +396,9 @@ class Engine:
                 else:
                     # Retries exhausted
                     if commit_state:
-                        await self._trigger_safe_stop(f"retries exhausted: {node_id}", node_id)
+                        await self._trigger_safe_stop(
+                            f"retries exhausted: {node_id} (exit gate: {gate_reason})", node_id
+                        )
                         node_state.status = Status.FAILED
                         await self._save_state()
                     return False, None, None
@@ -526,7 +532,7 @@ class Engine:
         )
 
         # Run entry gates
-        gates_passed, gates_paused = await self._run_gates(ctx, spec.entry_gates)
+        gates_passed, gates_paused, failed_gate = await self._run_gates(ctx, spec.entry_gates)
         if not gates_passed:
             if gates_paused:
                 return False, None, "paused"
@@ -729,7 +735,7 @@ class Engine:
         )
 
         # Run entry gates
-        gates_passed, gates_paused = await self._run_gates(ctx, spec.entry_gates)
+        gates_passed, gates_paused, failed_gate = await self._run_gates(ctx, spec.entry_gates)
         if not gates_passed:
             if gates_paused:
                 node_state.status = Status.AWAITING_APPROVAL

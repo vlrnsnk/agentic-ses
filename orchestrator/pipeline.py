@@ -122,9 +122,14 @@ def _make_tests_handler(llm: LLMClient | None, skip_build: bool = False) -> Hand
         test_agent = TestsAgent(llm)
         test_result = await test_agent.run(ctx)
 
+        # Get attempt number for log file naming (attempts is 0-indexed, so +1 for 1-indexed)
+        node_state = ctx.state.nodes.get(ctx.spec.id)
+        attempt = (node_state.attempts + 1) if node_state else 1
+
         # Then run the build/test
-        # Check if skip_build is set via context (for testing)
-        build_result = await run_tests(ctx.workdir, skip_build=skip_build)
+        build_result = await run_tests(
+            ctx.workdir, skip_build=skip_build, node_id=ctx.spec.id, attempt=attempt
+        )
 
         # Combine results
         combined_artifacts = test_result.artifacts + build_result.artifacts

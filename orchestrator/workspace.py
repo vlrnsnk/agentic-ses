@@ -49,7 +49,16 @@ class Workspace:
             check=True,
             capture_output=True,
         )
+        # Create .gitignore with logs/ directory
+        gitignore_path = self.root / ".gitignore"
+        gitignore_path.write_text("logs/\n")
         # Create initial commit (empty commit allowed with --allow-empty)
+        subprocess.run(
+            ["git", "add", ".gitignore"],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+        )
         subprocess.run(
             ["git", "commit", "--allow-empty", "-m", "Initial commit"],
             cwd=self.root,

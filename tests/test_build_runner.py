@@ -92,9 +92,11 @@ class TestRunTests:
         assert report["ok"] is True
         assert report["skipped"] is False
         assert report["test_file_count"] == 2
+        # On success, output_excerpt should not be present
+        assert "output_excerpt" not in report
 
-        # Check test_output.txt was written
-        output_path = workdir / "test_output.txt"
+        # Check logs/tests-attempt-1.txt was written
+        output_path = workdir / "logs" / "tests-attempt-1.txt"
         assert output_path.exists()
         output_content = output_path.read_text()
         assert "Tests run: 5" in output_content
@@ -143,12 +145,17 @@ class TestRunTests:
         assert report["ok"] is False
         assert report["skipped"] is False
         assert report["test_file_count"] == 1
+        # On failure, output_excerpt should be present with first 2000 chars
+        assert "output_excerpt" in report
+        assert "Failures: 1" in report["output_excerpt"]
+        assert "BUILD FAILURE" in report["output_excerpt"]
 
-        # Check test_output.txt was written
-        output_path = workdir / "test_output.txt"
+        # Check logs/tests-attempt-1.txt was written
+        output_path = workdir / "logs" / "tests-attempt-1.txt"
         assert output_path.exists()
         output_content = output_path.read_text()
         assert "Failures: 1" in output_content
+        assert "BUILD FAILURE" in output_content
 
     @pytest.mark.asyncio
     async def test_run_tests_missing_pom(self, tmp_path: Path) -> None:

@@ -53,7 +53,7 @@ def _tests_passed(ctx: RunContext, arg: str) -> GateResult:
     """Check if test_report.json has ok: true."""
     path = ctx.workdir / arg
     if not path.exists():
-        return GateResult(ok=False, reason=f"Test report not found: {arg}")
+        return GateResult(ok=False, reason="test_report.json missing")
     try:
         data = json.loads(path.read_text())
     except json.JSONDecodeError as e:
@@ -61,7 +61,11 @@ def _tests_passed(ctx: RunContext, arg: str) -> GateResult:
 
     if data.get("ok") is True:
         return GateResult(ok=True, reason="Tests passed")
-    return GateResult(ok=False, reason=f"Tests failed: {data}")
+
+    # Include output excerpt (first 500 chars) in reason when tests failed
+    excerpt = data.get("output_excerpt", "")
+    reason = f"Tests failed: {excerpt[:500]}" if excerpt else f"Tests failed: {data}"
+    return GateResult(ok=False, reason=reason)
 
 
 def _no_high_findings(ctx: RunContext, arg: str) -> GateResult:

@@ -482,6 +482,162 @@ class TestEngineRetry:
         assert safe_stop_record.get("tokens") == 500
         assert safe_stop_record.get("cost_usd") == 0.01
 
+    @pytest.mark.asyncio
+    async def test_exit_gate_failure_retry_includes_gate_reason(self, workdir: Path):
+        """Exit gate failure retry audit record should include the gate failure reason."""
+        call_count = {"count": 0}
+
+        specs = [
+            NodeSpec(
+                id="a",
+                depends_on=[],
+                entry_gates=[],
+                exit_gates=["artifact_exists:output.txt"],  # Will fail first time
+                max_retries=2,
+            ),
+        ]
+
+        async def handler(ctx):
+            call_count["count"] += 1
+            if call_count["count"] == 1:
+                # First attempt - don't write the file, so exit gate fails
+                return NodeResult(artifacts=[], tokens=10, cost_usd=0.001, summary="No output")
+            # Second attempt - write the file
+            artifact = ctx.workspace.write("output.txt", "content")
+            return NodeResult(artifacts=[artifact], tokens=10, cost_usd=0.001, summary="Success")
+
+        engine = Engine(
+            specs=specs,
+            handlers={"a": handler},
+            workdir=workdir,
+            run_id="run-1",
+            approvals=None,
+        )
+
+        await engine.run()
+
+        # Read audit log
+        audit_path = workdir / "audit.jsonl"
+        audit_lines = audit_path.read_text().strip().split("\n")
+        audit_records = [json.loads(line) for line in audit_lines]
+
+        # Should have gate_failed record with reason
+        gate_failed_records = [
+            r for r in audit_records if r["decision"] == "gate_failed" and r["node"] == "a"
+        ]
+        assert len(gate_failed_records) == 1
+        gate_reason = gate_failed_records[0]["detail"]
+        assert "Artifact not found: output.txt" in gate_reason
+
+        # Should have retry record that includes the gate reason
+        retry_records = [r for r in audit_records if r["decision"] == "retry" and r["node"] == "a"]
+        assert len(retry_records) == 1
+        retry_detail = retry_records[0]["detail"]
+        assert "Exit gate failed (attempt 1/2)" in retry_detail
+        assert gate_reason in retry_detail, f"Gate reason not in retry detail: {retry_detail}"
+
+    @pytest.mark.asyncio
+    async def test_exit_gate_failure_safe_stop_includes_gate_reason(self, workdir: Path):
+        """Exit gate failure exhausting retries should include gate reason in safe_stop."""
+        call_count = {"count": 0}
+
+        specs = [
+            NodeSpec(
+                id="a",
+                depends_on=[],
+                entry_gates=[],
+                exit_gates=["artifact_exists:output.txt"],  # Will always fail
+                max_retries=1,  # Only 1 retry
+            ),
+        ]
+
+        async def handler(ctx):
+            call_count["count"] += 1
+            # Never write output.txt
+            return NodeResult(artifacts=[], tokens=10, cost_usd=0.001, summary="No output")
+
+        engine = Engine(
+            specs=specs,
+            handlers={"a": handler},
+            workdir=workdir,
+            run_id="run-1",
+            approvals=None,
+        )
+
+        await engine.run()
+
+        # Read audit log
+        audit_path = workdir / "audit.jsonl"
+        audit_lines = audit_path.read_text().strip().split("\n")
+        audit_records = [json.loads(line) for line in audit_lines]
+
+        # Should have gate_failed records with reason (one per attempt)
+        gate_failed_records = [
+            r for r in audit_records if r["decision"] == "gate_failed" and r["node"] == "a"
+        ]
+        assert len(gate_failed_records) == 2  # Initial attempt + 1 retry
+        gate_reason = gate_failed_records[0]["detail"]
+        assert "Artifact not found: output.txt" in gate_reason
+        # Both should have the same reason
+        assert gate_failed_records[1]["detail"] == gate_reason
+
+        # Should have retry record that includes the gate reason
+        retry_records = [r for r in audit_records if r["decision"] == "retry" and r["node"] == "a"]
+        assert len(retry_records) == 1
+        retry_detail = retry_records[0]["detail"]
+        assert "Exit gate failed (attempt 1/1)" in retry_detail
+        assert gate_reason in retry_detail
+
+        # Should have safe_stop record that includes the gate reason
+        safe_stop_records = [
+            r for r in audit_records if r["decision"] == "safe_stop" and r["node"] == "a"
+        ]
+        assert len(safe_stop_records) == 1
+        safe_stop_detail = safe_stop_records[0]["detail"]
+        assert "retries exhausted: a" in safe_stop_detail
+        msg = f"Gate reason not in safe_stop detail: {safe_stop_detail}"
+        assert gate_reason in safe_stop_detail, msg
+
+    @pytest.mark.asyncio
+    async def test_entry_gate_failure_includes_reason_in_gate_failed(self, workdir: Path):
+        """Entry gate failure should include reason in gate_failed audit record."""
+        specs = [
+            NodeSpec(
+                id="a",
+                depends_on=[],
+                entry_gates=["artifact_exists:missing.txt"],  # Will fail
+                exit_gates=[],
+                max_retries=0,
+            ),
+        ]
+
+        async def handler(ctx):
+            artifact = ctx.workspace.write("output.txt", "content")
+            return NodeResult(artifacts=[artifact], tokens=10, cost_usd=0.001, summary="Success")
+
+        engine = Engine(
+            specs=specs,
+            handlers={"a": handler},
+            workdir=workdir,
+            run_id="run-1",
+            approvals=None,
+        )
+
+        await engine.run()
+
+        # Read audit log
+        audit_path = workdir / "audit.jsonl"
+        audit_lines = audit_path.read_text().strip().split("\n")
+        audit_records = [json.loads(line) for line in audit_lines]
+
+        # Should have gate_failed record with reason
+        gate_failed_records = [
+            r for r in audit_records if r["decision"] == "gate_failed" and r["node"] == "a"
+        ]
+        assert len(gate_failed_records) == 1
+        gate_reason = gate_failed_records[0]["detail"]
+        assert "Artifact not found: missing.txt" in gate_reason
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

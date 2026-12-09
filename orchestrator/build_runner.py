@@ -8,12 +8,16 @@ from orchestrator.models import NodeResult
 from orchestrator.policy import check_command
 
 
-async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
+async def run_tests(
+    workdir: Path, skip_build: bool, node_id: str = "tests", attempt: int = 1
+) -> NodeResult:
     """Run tests in the workspace.
 
     Args:
         workdir: The workspace directory containing the project.
         skip_build: If True, skip the build and write a skipped report.
+        node_id: The node identifier (for log file naming).
+        attempt: The attempt number (for log file naming).
 
     Returns:
         NodeResult with artifacts and summary.
@@ -122,6 +126,10 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
             summary=f"Test runner blocked: {violation.detail}",
         )
 
+    # Ensure logs directory exists
+    logs_dir = workdir / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+
     # Run mvn test
     try:
         result = subprocess.run(
@@ -132,10 +140,14 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
             timeout=300,  # 5 minute timeout
         )
 
-        # Write test output to file
-        output_path = workdir / "test_output.txt"
+        # Write test output to logs/<node_id>-attempt-<attempt>.txt
+        output_filename = f"{node_id}-attempt-{attempt}.txt"
+        output_path = logs_dir / output_filename
         output_content = f"STDOUT:\n{result.stdout}\n\nSTDERR:\n{result.stderr}"
         output_path.write_text(output_content)
+
+        # Prepare output excerpt (first 2000 chars) for test report on failure
+        output_excerpt = output_content[:2000] if result.returncode != 0 else ""
 
         # Write test report
         ok = result.returncode == 0
@@ -144,6 +156,8 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
             "skipped": False,
             "test_file_count": test_file_count,
         }
+        if not ok:
+            report["output_excerpt"] = output_excerpt
         report_path = workdir / "test_report.json"
         report_path.write_text(json.dumps(report, indent=2))
 
@@ -157,7 +171,7 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
                     "produced_by": "tests",
                 },
                 {
-                    "path": "test_output.txt",
+                    "path": output_filename,
                     "sha256": _sha256_file(output_path),
                     "produced_by": "tests",
                 },
@@ -169,11 +183,17 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
 
     except subprocess.TimeoutExpired:
         # Handle timeout
+        output_content = "Test execution timed out after 300 seconds"
+        output_filename = f"{node_id}-attempt-{attempt}.txt"
+        output_path = logs_dir / output_filename
+        output_path.write_text(output_content)
+
         report = {
             "ok": False,
             "skipped": False,
             "error": "Test execution timed out after 300 seconds",
             "test_file_count": test_file_count,
+            "output_excerpt": output_content[:2000],
         }
         report_path = workdir / "test_report.json"
         report_path.write_text(json.dumps(report, indent=2))
@@ -184,7 +204,12 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
                     "path": "test_report.json",
                     "sha256": _sha256_file(report_path),
                     "produced_by": "tests",
-                }
+                },
+                {
+                    "path": output_filename,
+                    "sha256": _sha256_file(output_path),
+                    "produced_by": "tests",
+                },
             ],
             tokens=0,
             cost_usd=0.0,
@@ -193,11 +218,17 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
 
     except Exception as e:
         # Handle other exceptions (e.g., mvn not found)
+        output_content = str(e)
+        output_filename = f"{node_id}-attempt-{attempt}.txt"
+        output_path = logs_dir / output_filename
+        output_path.write_text(output_content)
+
         report = {
             "ok": False,
             "skipped": False,
             "error": str(e),
             "test_file_count": test_file_count,
+            "output_excerpt": output_content[:2000],
         }
         report_path = workdir / "test_report.json"
         report_path.write_text(json.dumps(report, indent=2))
@@ -208,7 +239,12 @@ async def run_tests(workdir: Path, skip_build: bool) -> NodeResult:
                     "path": "test_report.json",
                     "sha256": _sha256_file(report_path),
                     "produced_by": "tests",
-                }
+                },
+                {
+                    "path": output_filename,
+                    "sha256": _sha256_file(output_path),
+                    "produced_by": "tests",
+                },
             ],
             tokens=0,
             cost_usd=0.0,
