@@ -3,6 +3,7 @@
 import json
 import shutil
 import subprocess
+from pathlib import Path
 from typing import TypeVar
 
 from pydantic import BaseModel
@@ -121,10 +122,36 @@ class ImplementAgent(Agent):
         """Write the parsed implementation files as artifacts."""
         artifacts = []
 
+        # First, write the template pom.xml to the workspace root
+        template_pom_path = Path(__file__).parent.parent / "templates" / "pom.xml"
+        template_pom_content = template_pom_path.read_text(encoding="utf-8")
+        pom_artifact = ctx.workspace.write("pom.xml", template_pom_content)
+        artifacts.append(pom_artifact)
+
+        # Track if LLM provided a pom.xml to log in audit
+        llm_provided_pom = False
+        llm_pom_path = None
+
+        # Write LLM-provided files, skipping any pom.xml
         for file_output in parsed.files:
+            if file_output.path.endswith("pom.xml"):
+                llm_provided_pom = True
+                llm_pom_path = file_output.path
+                continue
             # workspace.write handles policy checks (path traversal, secrets, network)
             artifact = ctx.workspace.write(file_output.path, file_output.content)
             artifacts.append(artifact)
+
+        # Log if LLM provided pom.xml (it was ignored)
+        if llm_provided_pom:
+            ctx.audit.append(
+                run_id=ctx.run_id,
+                node=ctx.spec.id,
+                decision="retry",  # using retry as a generic decision for recording
+                agent=self.name,
+                model=self.model,
+                detail=f"llm pom.xml ignored: {llm_pom_path}",
+            )
 
         # Validate completeness of the Spring Boot application
         self._validate_completeness(artifacts, ctx.workdir)
@@ -137,12 +164,7 @@ class ImplementAgent(Agent):
 
     def _validate_completeness(self, artifacts: list[Artifact], workdir) -> None:
         """Validate that the generated Spring Boot app has all required components."""
-        # Check pom.xml exists
-        has_pom = any(a.path.endswith("pom.xml") for a in artifacts)
-        if not has_pom:
-            raise ValueError("Missing required file: pom.xml")
-
-        # Check for @SpringBootApplication class
+        # pom.xml is always written from template
         has_spring_boot_app = False
         has_rest_controller = False
 
