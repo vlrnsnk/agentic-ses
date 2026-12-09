@@ -222,11 +222,29 @@ class TestPipelineExecution:
         responses = self._create_fake_responses()
         fake_client = FakeClient(responses)
 
-        # Build pipeline with fixed security handler
+        # Build pipeline with fixed security handler and test handler that skips build
+        def _make_test_handler():
+            async def handler(ctx):
+                import json
+
+                content = json.dumps({"ok": True, "skipped": True}, indent=2)
+                artifact = ctx.workspace.write("test_report.json", content)
+                return NodeResult(
+                    artifacts=[artifact],
+                    tokens=0,
+                    cost_usd=0.0,
+                    summary="Test runner skipped (test mode)",
+                )
+
+            return handler
+
         specs, handlers = build_pipeline_with_handlers(
             brownfield=False,
             llm=fake_client,
-            handlers={"security": self._make_security_handler_fixed(fake_client)},
+            handlers={
+                "security": self._make_security_handler_fixed(fake_client),
+                "tests": _make_test_handler(),
+            },
         )
 
         # Verify graph layers match expected DAG
@@ -327,11 +345,29 @@ class TestPipelineExecution:
         ]
         fake_client = FakeClient(responses)
 
-        # Build pipeline with fixed security handler
+        # Build pipeline with fixed security handler and test handler that skips build
+        def _make_test_handler():
+            async def handler(ctx):
+                import json
+
+                content = json.dumps({"ok": True, "skipped": True}, indent=2)
+                artifact = ctx.workspace.write("test_report.json", content)
+                return NodeResult(
+                    artifacts=[artifact],
+                    tokens=0,
+                    cost_usd=0.0,
+                    summary="Test runner skipped (test mode)",
+                )
+
+            return handler
+
         specs, handlers = build_pipeline_with_handlers(
             brownfield=True,
             llm=fake_client,
-            handlers={"security": self._make_security_handler_fixed(fake_client)},
+            handlers={
+                "security": self._make_security_handler_fixed(fake_client),
+                "tests": _make_test_handler(),
+            },
         )
 
         # Verify graph layers include analysis

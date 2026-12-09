@@ -9,6 +9,7 @@ from orchestrator.agents.generic import (
 from orchestrator.agents.implement import ImplementAgent
 from orchestrator.agents.requirements import RequirementsAgent
 from orchestrator.agents.security import SecurityAgent
+from orchestrator.build_runner import run_tests
 from orchestrator.context import Handler, RunContext
 from orchestrator.llm.base import LLMClient
 from orchestrator.models import NodeResult, NodeSpec
@@ -111,20 +112,13 @@ def _build_release_spec() -> NodeSpec:
 
 
 def _make_test_runner_handler() -> Handler:
-    """Create a placeholder test runner handler that writes a skipped test report."""
+    """Create a test runner handler that runs mvn test."""
 
     async def test_runner_handler(ctx: RunContext) -> NodeResult:
-        """Write a skipped test report for now (real runner in Step 4.2)."""
-        import json
-
-        content = json.dumps({"ok": True, "skipped": True}, indent=2)
-        artifact = ctx.workspace.write("test_report.json", content)
-        return NodeResult(
-            artifacts=[artifact],
-            tokens=0,
-            cost_usd=0.0,
-            summary="Test runner placeholder (skipped)",
-        )
+        """Run tests using the build runner."""
+        # Check if skip_build is set in the context (could be passed via context)
+        # For now, always run the build (skip_build=False)
+        return await run_tests(ctx.workdir, skip_build=False)
 
     return test_runner_handler
 
