@@ -17,3 +17,4 @@ Project: Python 3.11 agentic SDLC orchestrator. It runs requirement -> design ->
     - Format: `ruff format .`
     Only `ruff format .` runs automatically after each Edit/Write (PostToolUse hook). Tests and lint do NOT run automatically: run them yourself, and always before committing (rule 6).
 12. The formatter may rewrite a file right after you edit it. Before editing the same file again, re-read it. If an edit fails with "Couldn't edit file", re-read the file and retry, or rewrite the whole file.
+13. Never run `env`, `printenv`, `echo $VAR`, or `export` for any API key or secret variable, and never run the orchestrator in record or live mode. Recording runs are done manually by me.
