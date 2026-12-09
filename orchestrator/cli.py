@@ -15,7 +15,7 @@ from orchestrator.approvals import (
 )
 from orchestrator.build_runner import run_tests
 from orchestrator.engine import Engine
-from orchestrator.llm import FakeClient, LLMClient, RecordReplayClient
+from orchestrator.llm import AnthropicClient, FakeClient, LLMClient, RecordReplayClient
 from orchestrator.metrics import compute_metrics, render_table
 from orchestrator.models import NodeResult
 from orchestrator.pipeline import build_pipeline, build_pipeline_with_handlers
@@ -85,14 +85,13 @@ async def _run_pipeline(
         fake_client = FakeClient(responses=[])
         llm = RecordReplayClient(fake_client, mode="replay", fixtures_dir=fixtures_dir)
     elif mode == "record":
-        # Use FakeClient with record mode
-        fake_client = FakeClient(responses=[])
-        llm = RecordReplayClient(fake_client, mode="record", fixtures_dir=fixtures_dir)
+        # Use real Anthropic client with recording
+        anthropic_client = AnthropicClient()
+        llm = RecordReplayClient(anthropic_client, mode="record", fixtures_dir=fixtures_dir)
     elif mode == "live":
-        # Use real LLM client (AnthropicClient would be here)
-        # For now, use FakeClient with live mode (passthrough)
-        fake_client = FakeClient(responses=[])
-        llm = RecordReplayClient(fake_client, mode="live", fixtures_dir=fixtures_dir)
+        # Use real Anthropic client
+        anthropic_client = AnthropicClient()
+        llm = RecordReplayClient(anthropic_client, mode="live", fixtures_dir=fixtures_dir)
     else:
         # Default to fake for unknown modes
         fake_client = FakeClient(responses=[])

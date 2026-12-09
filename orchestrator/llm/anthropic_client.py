@@ -7,10 +7,11 @@ from anthropic import AsyncAnthropic
 
 from orchestrator.llm.base import LLMResponse
 
-# TODO: Verify pricing on https://www.anthropic.com/pricing (checked 2026-12-07)
-# Prices per million tokens for claude-haiku-5-5
+# Source: https://www.anthropic.com/claude-haiku-5-5 (checked 2026-12-08)
+# Prices per million tokens for prompts up to 100K tokens. Above 100K the rate
+# is (0.50, 2.50); our prompts are far below that, so we use the lower tier.
 PRICING: Final[dict[str, tuple[float, float]]] = {
-    "claude-haiku-5-5": (0.25, 1.25),  # (input_per_mtok, output_per_mtok)
+    "claude-haiku-5-5": (0.10, 0.50),  # (input_per_mtok, output_per_mtok)
 }
 
 

@@ -94,10 +94,10 @@ class TestAnthropicClient:
         client = AnthropicClient()
         resp = await client.complete(system="", user="", model="claude-haiku-5-5")
 
-        # With 1M input + 1M output tokens at haiku prices
-        # Input: $0.25/MTok, Output: $1.25/MTok
-        # Total = 0.25 + 1.25 = 1.50
-        expected_cost = 1.50
+        # With 1M input + 1M output tokens at haiku 5.5 prices (<=100K tier)
+        # Input: $0.10/MTok, Output: $0.50/MTok
+        # Total = 0.10 + 0.50 = 0.60
+        expected_cost = 0.60
         assert abs(resp.cost_usd - expected_cost) < 0.01
 
     @patch.dict(os.environ, {}, clear=True)
