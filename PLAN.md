@@ -31,7 +31,7 @@
 - [x] Step 4.1 Pipeline
 - [x] Step 4.2 Build runner
 - [x] Step 4.3 CLI
-- [ ] Step 5.1 Greenfield scenario
+- [x] Step 5.1 Greenfield scenario
 - [ ] Step 5.2 Brownfield scenario
 - [ ] Step 5.3 Ambiguous scenario
 - [ ] Step 5.4 Re-plan demo

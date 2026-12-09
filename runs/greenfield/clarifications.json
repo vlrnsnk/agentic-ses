@@ -1,0 +1,14 @@
+{
+  "answers": [
+    {"question": "Authentication or API-key access?", "answer": "No authentication. The API is public for this version."},
+    {"question": "Expected scale?", "answer": "Prototype scale only. No caching layer; a simple in-memory store behind a repository interface so it can be swapped for a database later."},
+    {"question": "Custom aliases?", "answer": "No. Codes are system-generated, 7 characters, case-sensitive alphanumeric."},
+    {"question": "Duplicate long URLs?", "answer": "Always create a new short code for each request (no deduplication)."},
+    {"question": "Analytics granularity?", "answer": "Total click count plus the last 10 clicks (timestamp and user agent). No geography, no referrer, no time bucketing."},
+    {"question": "Expiration, deletion or disabling?", "answer": "Out of scope for this version. The brownfield scenario adds expiry later."},
+    {"question": "Data retention and privacy?", "answer": "Do not store IP addresses. Store only timestamp and user agent. No retention policy for the prototype; documented as a limitation."},
+    {"question": "301 or 302, latency target?", "answer": "302 so every click is counted. No latency target."},
+    {"question": "Tech stack?", "answer": "Java 17, Spring Boot, Maven, in-memory storage."},
+    {"question": "Analytics access and ownership?", "answer": "No ownership or multi-tenancy. Anyone can read stats for a code."}
+  ]
+}

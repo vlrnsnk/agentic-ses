@@ -1,0 +1,29 @@
+{
+  "problem": "Build a public REST API for a prototype URL shortener, implemented in Java 17 with Spring Boot and Maven. The API must allow creating a short link for a long URL, redirecting a short code to its target, and returning per-link click analytics (total click count plus the last 10 clicks, each with timestamp and user agent). Storage is in-memory, accessed through a repository interface so it can later be replaced by a database. No authentication, no custom aliases, no expiry/deletion/disabling, no deduplication of long URLs, and no IP address storage.",
+  "assumptions": [
+    "Short codes are exactly 7 characters, case-sensitive alphanumeric [A-Za-z0-9], system-generated and unique.",
+    "Each create request produces a new short code even if the long URL was previously shortened.",
+    "Redirects use HTTP 302 so every click reaches the server and is recorded.",
+    "Click recording happens synchronously during the redirect request before or as the redirect is served.",
+    "Analytics returns the total click count and the most recent 10 clicks (timestamp and user agent), ordered newest first.",
+    "Anyone can read analytics for any code; no ownership or multi-tenancy checks.",
+    "Input long URLs must be valid absolute http or https URLs; invalid input yields a 400-class error.",
+    "Unknown short codes return 404 for both redirect and analytics endpoints.",
+    "Data is lost on process restart; this is acceptable for the prototype.",
+    "Missing user agent is stored as an empty or null value rather than rejected.",
+    "Service is single-instance; no concurrency coordination across nodes is required, though the in-memory store must be thread-safe."
+  ],
+  "open_questions": [],
+  "risks": [
+    "Unbounded in-memory growth: links and click histories accumulate without retention limits, risking memory exhaustion under sustained use.",
+    "Public unauthenticated API allows abuse such as mass link creation or click inflation to skew analytics and consume memory.",
+    "Open redirect risk: arbitrary destination URLs can be used for phishing or malware distribution through the shortener's domain.",
+    "Synchronous click recording on the redirect path couples redirect latency to store performance; under contention with a single lock this could become a bottleneck.",
+    "Thread-safety bugs in the in-memory store could cause lost clicks, duplicate codes, or corrupted click history if not carefully implemented.",
+    "Short code collision: random 7-character generation requires collision detection and retry logic to guarantee uniqueness.",
+    "User agent strings are untrusted input and may be large or contain malicious content; they must be length-limited and safely serialized.",
+    "Lack of data retention policy and privacy documentation may conflict with privacy regulations if the prototype is exposed beyond testing.",
+    "Repository interface design must be disciplined enough that the later database migration does not require changes to service or controller layers.",
+    "Expiry feature planned for the brownfield scenario will require schema and behavior changes to links that this design should anticipate."
+  ]
+}

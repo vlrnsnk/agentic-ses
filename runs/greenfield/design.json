@@ -1,0 +1,147 @@
+{
+  "tasks": [
+    {
+      "id": "task-1",
+      "title": "Set up Maven project with Java 17 and Spring Boot dependencies (web, validation, test)",
+      "depends_on": []
+    },
+    {
+      "id": "task-2",
+      "title": "Define domain models Link and Click",
+      "depends_on": [
+        "task-1"
+      ]
+    },
+    {
+      "id": "task-3",
+      "title": "Define LinkRepository and ClickRepository interfaces",
+      "depends_on": [
+        "task-2"
+      ]
+    },
+    {
+      "id": "task-4",
+      "title": "Implement thread-safe InMemoryLinkRepository",
+      "depends_on": [
+        "task-3"
+      ]
+    },
+    {
+      "id": "task-5",
+      "title": "Implement thread-safe InMemoryClickRepository with bounded recent-click history and atomic total count",
+      "depends_on": [
+        "task-3"
+      ]
+    },
+    {
+      "id": "task-6",
+      "title": "Implement short code generator (7-char secure random) with collision retry",
+      "depends_on": [
+        "task-1"
+      ]
+    },
+    {
+      "id": "task-7",
+      "title": "Implement URL validation for absolute http/https URLs with max length",
+      "depends_on": [
+        "task-1"
+      ]
+    },
+    {
+      "id": "task-8",
+      "title": "Implement LinkService for creating links",
+      "depends_on": [
+        "task-4",
+        "task-6",
+        "task-7"
+      ]
+    },
+    {
+      "id": "task-9",
+      "title": "Implement RedirectService that resolves code and records click synchronously",
+      "depends_on": [
+        "task-4",
+        "task-5",
+        "task-8"
+      ]
+    },
+    {
+      "id": "task-10",
+      "title": "Implement AnalyticsService returning total clicks and last 10 clicks newest first",
+      "depends_on": [
+        "task-5",
+        "task-8"
+      ]
+    },
+    {
+      "id": "task-11",
+      "title": "Implement user agent sanitization and truncation to 512 chars",
+      "depends_on": [
+        "task-2"
+      ]
+    },
+    {
+      "id": "task-12",
+      "title": "Implement LinkController for POST /api/links",
+      "depends_on": [
+        "task-8"
+      ]
+    },
+    {
+      "id": "task-13",
+      "title": "Implement RedirectController for GET /{shortCode} returning 302",
+      "depends_on": [
+        "task-9",
+        "task-11"
+      ]
+    },
+    {
+      "id": "task-14",
+      "title": "Implement AnalyticsController for GET /api/links/{shortCode}/analytics",
+      "depends_on": [
+        "task-10"
+      ]
+    },
+    {
+      "id": "task-15",
+      "title": "Implement global exception handler mapping to ErrorResponse (400, 404, 500)",
+      "depends_on": [
+        "task-12",
+        "task-13",
+        "task-14"
+      ]
+    },
+    {
+      "id": "task-16",
+      "title": "Add configuration properties (base URL for shortUrl, retention bounds)",
+      "depends_on": [
+        "task-1"
+      ]
+    },
+    {
+      "id": "task-17",
+      "title": "Unit tests for generator, validator, services, and in-memory repositories including concurrency tests",
+      "depends_on": [
+        "task-8",
+        "task-9",
+        "task-10",
+        "task-11"
+      ]
+    },
+    {
+      "id": "task-18",
+      "title": "Integration tests for create, redirect, analytics, and error paths using MockMvc",
+      "depends_on": [
+        "task-15",
+        "task-16"
+      ]
+    },
+    {
+      "id": "task-19",
+      "title": "Add OpenAPI specification file and README with run instructions and known risks",
+      "depends_on": [
+        "task-15"
+      ]
+    }
+  ]
+}
