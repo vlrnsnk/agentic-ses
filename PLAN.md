@@ -27,8 +27,8 @@
 - [x] Step 3.4 Implement agent
 - [x] Step 3.5 Test-plan, tests, docs agents
 - [x] Step 3.6 Security review
-- [ ] Step 3.7 Codebase scan (brownfield)
-- [ ] Step 4.1 Pipeline
+- [x] Step 3.7 Codebase scan (brownfield)
+- [x] Step 4.1 Pipeline
 - [ ] Step 4.2 Build runner
 - [ ] Step 4.3 CLI
 - [ ] Step 5.1 Greenfield scenario
