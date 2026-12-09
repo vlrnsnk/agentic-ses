@@ -139,8 +139,11 @@ class TestPipelineBuilder:
         specs, _ = build_pipeline(brownfield=True, llm=None)
         spec_map = {s.id: s for s in specs}
 
-        # analysis: json_valid on analysis.json
-        assert spec_map["analysis"].exit_gates == ["json_valid:analysis.json"]
+        # analysis: json_valid and analysis_valid on analysis.json
+        assert spec_map["analysis"].exit_gates == [
+            "json_valid:analysis.json",
+            "analysis_valid:analysis.json",
+        ]
 
     def test_build_pipeline_with_custom_handlers(self):
         """build_pipeline_with_handlers merges custom handlers."""
@@ -381,10 +384,9 @@ class TestPipelineExecution:
         """Brownfield pipeline runs analysis node."""
         # Create requirement.md
         (workdir / "requirement.md").write_text("Add feature to existing API")
-        # Create baseline directory (simulating existing codebase)
-        baseline = workdir / "baseline"
-        (baseline / "src/main/java").mkdir(parents=True)
-        (baseline / "src/main/java/Existing.java").write_text("public class Existing {}")
+        # Create baseline files in workspace (simulating cli.py copying baseline before init)
+        (workdir / "src" / "main" / "java").mkdir(parents=True)
+        (workdir / "src" / "main" / "java" / "Existing.java").write_text("public class Existing {}")
 
         # Create FakeClient with responses including analysis
         # Note: parallel agents (implement, test_plan, docs) share responses

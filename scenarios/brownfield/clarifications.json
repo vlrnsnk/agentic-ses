@@ -1,0 +1,9 @@
+{
+  "answers": [
+    {"question": "Default expiry when expiresInMinutes is omitted?", "answer": "No expiry."},
+    {"question": "Rate limit algorithm and storage?", "answer": "Fixed one-minute window per IP, in-memory, no external dependencies."},
+    {"question": "How is the client IP determined?", "answer": "request.getRemoteAddr(); do not trust X-Forwarded-For."},
+    {"question": "Should expired links be deleted?", "answer": "No, keep them; only redirects are blocked."},
+    {"question": "Any new libraries?", "answer": "No new dependencies."}
+  ]
+}

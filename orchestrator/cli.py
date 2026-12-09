@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -139,7 +140,44 @@ async def _run_pipeline(
             sys.stderr.write(f"\nNode {node_id} failed\n")
             return 3
 
+    # Write changes.diff for brownfield runs (git diff from initial commit to HEAD, excluding logs/)
+    if baseline_dir and baseline_dir.exists():
+        _write_changes_diff(workdir)
+
     return 0
+
+
+def _write_changes_diff(workdir: Path) -> None:
+    """Write changes.diff as git diff from initial commit to HEAD, excluding logs/."""
+    try:
+        # Get the initial commit hash (first commit)
+        result = subprocess.run(
+            ["git", "rev-list", "--max-parents=0", "HEAD"],
+            cwd=workdir,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        initial_commit = result.stdout.strip()
+        if not initial_commit:
+            return
+
+        # Get git diff from initial commit to HEAD, excluding logs/
+        result = subprocess.run(
+            ["git", "diff", initial_commit, "HEAD", "--", ":(exclude)logs/"],
+            cwd=workdir,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        diff_content = result.stdout
+
+        # Write changes.diff
+        diff_path = workdir / "changes.diff"
+        diff_path.write_text(diff_content)
+    except Exception:
+        # Silently ignore if git diff fails (e.g., no commits, not a git repo)
+        pass
 
 
 def _metrics_command(run_id: str, workspaces_dir: Path) -> int:

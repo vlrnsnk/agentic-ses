@@ -301,3 +301,76 @@ def test_run_gates_multiple(tmp_path: Path):
     assert len(results) == 2
     assert results[0].ok is True
     assert results[1].ok is True
+
+
+def test_analysis_valid_pass(tmp_path: Path):
+    """analysis_valid passes when impacted_files exist in workspace."""
+    ctx = make_context(tmp_path)
+    # Create analysis.json with impacted files
+    (tmp_path / "analysis.json").write_text(
+        json.dumps({"impacted_files": ["src/main/java/Existing.java"]})
+    )
+    # Create the impacted file in workspace
+    (tmp_path / "src" / "main" / "java").mkdir(parents=True)
+    (tmp_path / "src" / "main" / "java" / "Existing.java").write_text("public class Existing {}")
+
+    result = GATES["analysis_valid"](ctx, "analysis.json")
+    assert result.ok is True
+    assert "impacted file" in result.reason.lower()
+
+
+def test_analysis_valid_fail_no_impacted_files(tmp_path: Path):
+    """analysis_valid fails when no impacted files listed."""
+    ctx = make_context(tmp_path)
+    (tmp_path / "analysis.json").write_text(json.dumps({"impacted_files": []}))
+
+    result = GATES["analysis_valid"](ctx, "analysis.json")
+    assert result.ok is False
+    assert "at least 1 impacted file" in result.reason
+
+
+def test_analysis_valid_fail_missing_impacted_file(tmp_path: Path):
+    """analysis_valid fails when impacted file doesn't exist in workspace."""
+    ctx = make_context(tmp_path)
+    (tmp_path / "analysis.json").write_text(
+        json.dumps({"impacted_files": ["src/main/java/Missing.java"]})
+    )
+    # Don't create the file
+
+    result = GATES["analysis_valid"](ctx, "analysis.json")
+    assert result.ok is False
+    assert "Missing.java" in result.reason
+    assert "missing" in result.reason.lower()
+
+
+def test_analysis_valid_fail_multiple_missing(tmp_path: Path):
+    """analysis_valid fails with all missing paths listed."""
+    ctx = make_context(tmp_path)
+    (tmp_path / "analysis.json").write_text(
+        json.dumps({"impacted_files": ["src/main/java/A.java", "src/main/java/B.java"]})
+    )
+    # Only create A.java
+    (tmp_path / "src" / "main" / "java").mkdir(parents=True)
+    (tmp_path / "src" / "main" / "java" / "A.java").write_text("public class A {}")
+
+    result = GATES["analysis_valid"](ctx, "analysis.json")
+    assert result.ok is False
+    assert "B.java" in result.reason
+    assert "A.java" not in result.reason  # Only missing files listed
+
+
+def test_analysis_valid_fail_missing_analysis_file(tmp_path: Path):
+    """analysis_valid fails when analysis.json doesn't exist."""
+    ctx = make_context(tmp_path)
+    result = GATES["analysis_valid"](ctx, "analysis.json")
+    assert result.ok is False
+    assert "not found" in result.reason
+
+
+def test_analysis_valid_fail_invalid_json(tmp_path: Path):
+    """analysis_valid fails when analysis.json is invalid JSON."""
+    ctx = make_context(tmp_path)
+    (tmp_path / "analysis.json").write_text("{not valid}")
+    result = GATES["analysis_valid"](ctx, "analysis.json")
+    assert result.ok is False
+    assert "Invalid JSON" in result.reason

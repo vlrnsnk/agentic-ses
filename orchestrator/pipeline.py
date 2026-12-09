@@ -35,7 +35,7 @@ def _build_analysis_spec() -> NodeSpec:
         id="analysis",
         depends_on=["requirements"],
         entry_gates=[],
-        exit_gates=["json_valid:analysis.json"],
+        exit_gates=["json_valid:analysis.json", "analysis_valid:analysis.json"],
     )
 
 

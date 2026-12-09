@@ -1,6 +1,7 @@
 """Generic file output agent for the orchestrator."""
 
 import json
+from pathlib import Path
 from typing import TypeVar
 
 from pydantic import BaseModel
@@ -61,6 +62,36 @@ class FileOutputAgent(Agent):
         self._inputs = inputs
         self._output_dir = output_dir
 
+    def _is_brownfield(self, workdir: Path) -> bool:
+        """Detect if this is a brownfield project."""
+        return (workdir / "analysis.json").exists()
+
+    def _read_existing_test_files(self, workdir: Path) -> str:
+        """Read all existing test files under src/test/java for brownfield context."""
+        test_dir = workdir / "src" / "test" / "java"
+        if not test_dir.exists():
+            return "(no existing src/test/java directory)"
+
+        java_files = list(test_dir.rglob("*.java"))
+        if not java_files:
+            return "(src/test/java exists but contains no .java files)"
+
+        parts = ["## Existing Test Files (src/test/java)", ""]
+        for java_file in sorted(java_files):
+            try:
+                rel_path = java_file.relative_to(workdir)
+                content = java_file.read_text(encoding="utf-8")
+                parts.append(f"### {rel_path}")
+                parts.append("")
+                parts.append("```java")
+                parts.append(content)
+                parts.append("```")
+                parts.append("")
+            except Exception as e:
+                parts.append(f"### {java_file} (error reading: {e})")
+                parts.append("")
+        return "\n".join(parts)
+
     def build_user_prompt(self, ctx: RunContext) -> str:
         """Build user prompt by reading all input artifacts."""
         workdir = ctx.workdir
@@ -116,6 +147,22 @@ class FileOutputAgent(Agent):
                     f"## {input_name.replace('_', ' ').title()}",
                     "",
                     content.strip(),
+                    "",
+                ]
+            )
+
+        # Add brownfield context for tests agent
+        if self.name == "tests" and self._is_brownfield(workdir):
+            parts.extend(
+                [
+                    "## Brownfield Mode: Add Tests for New Behavior Only",
+                    "",
+                    "This is a brownfield project. Existing tests must continue to pass.",
+                    "Generate tests ONLY for the new behavior (expiry, rate limiting).",
+                    "Create NEW test files — do NOT overwrite or modify existing test files.",
+                    "Follow the existing test patterns and conventions.",
+                    "",
+                    self._read_existing_test_files(workdir),
                     "",
                 ]
             )

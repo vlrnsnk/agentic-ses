@@ -60,8 +60,49 @@ class ImplementAgent(Agent):
         self._last_rejection_error: str | None = None
         self._last_file_paths: list[str] = []
 
+    def _is_brownfield(self, workdir: Path) -> bool:
+        """Detect if this is a brownfield project (has analysis.json or existing src/main)."""
+        return (workdir / "analysis.json").exists() or (workdir / "src" / "main" / "java").exists()
+
+    def _read_existing_src_files(self, workdir: Path) -> str:
+        """Read all existing Java files under src/main/java for brownfield context."""
+        src_main = workdir / "src" / "main" / "java"
+        if not src_main.exists():
+            return "(no existing src/main/java directory)"
+
+        java_files = list(src_main.rglob("*.java"))
+        if not java_files:
+            return "(src/main/java exists but contains no .java files)"
+
+        parts = ["## Existing Source Files (src/main/java)", ""]
+        for java_file in sorted(java_files):
+            try:
+                rel_path = java_file.relative_to(workdir)
+                content = java_file.read_text(encoding="utf-8")
+                parts.append(f"### {rel_path}")
+                parts.append("")
+                parts.append("```java")
+                parts.append(content)
+                parts.append("```")
+                parts.append("")
+            except Exception as e:
+                parts.append(f"### {java_file} (error reading: {e})")
+                parts.append("")
+        return "\n".join(parts)
+
+    def _read_analysis(self, workdir: Path) -> str:
+        """Read analysis.json if present."""
+        analysis_path = workdir / "analysis.json"
+        if not analysis_path.exists():
+            return "(no analysis.json found)"
+        try:
+            content = analysis_path.read_text(encoding="utf-8")
+            return f"## Codebase Analysis (analysis.json)\n\n{content}\n"
+        except Exception:
+            return "(error reading analysis.json)"
+
     def build_user_prompt(self, ctx: RunContext) -> str:
-        """Build user prompt with design and OpenAPI spec."""
+        """Build user prompt with design, OpenAPI spec, and brownfield context."""
         workdir = ctx.workdir
 
         # Read design.json
@@ -81,6 +122,9 @@ class ImplementAgent(Agent):
         if openapi_path.exists():
             openapi_text = openapi_path.read_text(encoding="utf-8")
 
+        # Detect brownfield mode
+        is_brownfield = self._is_brownfield(workdir)
+
         # Build the user prompt
         parts = [
             "## Design Tasks",
@@ -91,8 +135,30 @@ class ImplementAgent(Agent):
             "",
             openapi_text.strip() if openapi_text else "(not found)",
             "",
-            "Produce the structured implementation output as specified.",
         ]
+
+        if is_brownfield:
+            parts.extend(
+                [
+                    "## Brownfield Mode: Enhance Existing Codebase",
+                    "",
+                    "This is a brownfield project. You must enhance the existing codebase, "
+                    "not rewrite it.",
+                    "Return ONLY new or changed files with complete content.",
+                    "Do NOT rewrite untouched files. Do NOT break existing endpoints.",
+                    "The template pom.xml is already provided and will be kept unchanged.",
+                    "",
+                    self._read_analysis(workdir),
+                    "",
+                    self._read_existing_src_files(workdir),
+                    "",
+                ]
+            )
+        else:
+            parts.append("## Greenfield Mode: Create New Application")
+            parts.append("")
+
+        parts.append("Produce the structured implementation output as specified.")
 
         # Append previous rejection feedback on retry
         if self._last_rejection_error:
@@ -163,18 +229,43 @@ class ImplementAgent(Agent):
         return artifacts
 
     def _validate_completeness(self, artifacts: list[Artifact], workdir) -> None:
-        """Validate that the generated Spring Boot app has all required components."""
+        """Validate that the Spring Boot app has all required components.
+
+        In brownfield mode, scans the entire workspace src/main/java (not just new artifacts).
+        In greenfield mode, scans only the newly written artifacts.
+        """
         # pom.xml is always written from template
         has_spring_boot_app = False
         has_rest_controller = False
 
-        for artifact in artifacts:
-            if artifact.path.endswith(".java"):
-                content = (workdir / artifact.path).read_text(encoding="utf-8")
-                if "@SpringBootApplication" in content:
-                    has_spring_boot_app = True
-                if "@RestController" in content:
-                    has_rest_controller = True
+        # Determine which files to scan
+        has_analysis = (workdir / "analysis.json").exists()
+        has_src = (workdir / "src" / "main" / "java").exists()
+        is_brownfield = has_analysis or has_src
+
+        if is_brownfield:
+            # Scan ALL Java files in src/main/java
+            src_main = workdir / "src" / "main" / "java"
+            if src_main.exists():
+                java_files = list(src_main.rglob("*.java"))
+                for java_file in java_files:
+                    try:
+                        content = java_file.read_text(encoding="utf-8")
+                        if "@SpringBootApplication" in content:
+                            has_spring_boot_app = True
+                        if "@RestController" in content:
+                            has_rest_controller = True
+                    except Exception:
+                        pass  # Skip unreadable files
+        else:
+            # Greenfield: scan only newly written artifacts
+            for artifact in artifacts:
+                if artifact.path.endswith(".java"):
+                    content = (workdir / artifact.path).read_text(encoding="utf-8")
+                    if "@SpringBootApplication" in content:
+                        has_spring_boot_app = True
+                    if "@RestController" in content:
+                        has_rest_controller = True
 
         if not has_spring_boot_app:
             raise ValueError("Missing required component: @SpringBootApplication class")

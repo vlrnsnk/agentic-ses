@@ -102,12 +102,45 @@ def _no_high_findings(ctx: RunContext, arg: str) -> GateResult:
     )
 
 
+def _analysis_valid(ctx: RunContext, arg: str) -> GateResult:
+    """Check if analysis.json lists at least 1 impacted file and all paths exist."""
+    path = ctx.workdir / arg
+    if not path.exists():
+        return GateResult(ok=False, reason=f"Analysis file not found: {arg}")
+    try:
+        data = json.loads(path.read_text())
+    except json.JSONDecodeError as e:
+        return GateResult(ok=False, reason=f"Invalid JSON in {arg}: {e}")
+
+    impacted_files = data.get("impacted_files", [])
+    if not impacted_files:
+        return GateResult(ok=False, reason="analysis.json must list at least 1 impacted file")
+
+    missing = []
+    for rel_path in impacted_files:
+        full_path = ctx.workdir / rel_path
+        if not full_path.exists():
+            missing.append(rel_path)
+
+    if missing:
+        return GateResult(
+            ok=False,
+            reason=f"Missing impacted files in workspace: {', '.join(missing)}",
+        )
+
+    return GateResult(
+        ok=True,
+        reason=f"Analysis valid: {len(impacted_files)} impacted file(s) verified",
+    )
+
+
 GATES: dict[str, Gate] = {
     "artifact_exists": _artifact_exists,
     "json_valid": _json_valid,
     "no_open_questions": _no_open_questions,
     "tests_passed": _tests_passed,
     "no_high_findings": _no_high_findings,
+    "analysis_valid": _analysis_valid,
 }
 
 
