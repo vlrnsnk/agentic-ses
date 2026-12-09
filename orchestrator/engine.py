@@ -162,7 +162,9 @@ class Engine:
 
         return all_stale
 
-    async def _trigger_safe_stop(self, reason: str, node_id: str) -> None:
+    async def _trigger_safe_stop(
+        self, reason: str, node_id: str, tokens: int = 0, cost_usd: float = 0.0
+    ) -> None:
         """Trigger safe-stop: write safe_stop.json, audit, and mark state."""
         self._state.safe_stop = reason
         # Write safe_stop.json
@@ -170,6 +172,8 @@ class Engine:
             "reason": reason,
             "node": node_id,
             "ts": datetime.now(UTC).isoformat(),
+            "tokens": tokens,
+            "cost_usd": cost_usd,
         }
         (self._workdir / "safe_stop.json").write_text(json.dumps(safe_stop_data, indent=2))
         # Audit safe_stop
@@ -178,6 +182,8 @@ class Engine:
             node=node_id,
             decision="safe_stop",
             detail=reason,
+            tokens=tokens,
+            cost_usd=cost_usd,
         )
         await self._save_state()
 
@@ -307,6 +313,16 @@ class Engine:
                             decision="rollback",
                             detail=f"Handler exception: {e}",
                         )
+
+                # Check if exception carries cost info (e.g., StructuredOutputError
+                # from failed LLM calls)
+                exception_tokens = getattr(e, "tokens", 0)
+                exception_cost = getattr(e, "cost_usd", 0.0)
+
+                # Add cost to state so cost cap sees failed LLM calls too
+                if exception_cost > 0:
+                    self._state.cost_usd += exception_cost
+
                 # Check if we can retry
                 if local_attempts < spec.max_retries:
                     local_attempts += 1
@@ -320,14 +336,21 @@ class Engine:
                                 f"Handler exception "
                                 f"(attempt {local_attempts}/{spec.max_retries}): {e}"
                             ),
+                            tokens=exception_tokens,
+                            cost_usd=exception_cost,
                         )
                         await self._save_state()
                     # Retry - continue loop
                     continue
                 else:
-                    # Retries exhausted
+                    # Retries exhausted - trigger safe_stop with cost info
                     if commit_state:
-                        await self._trigger_safe_stop(f"retries exhausted: {node_id}", node_id)
+                        await self._trigger_safe_stop(
+                            f"retries exhausted: {node_id}",
+                            node_id,
+                            tokens=exception_tokens,
+                            cost_usd=exception_cost,
+                        )
                         node_state.status = Status.FAILED
                         await self._save_state()
                     return False, None, None

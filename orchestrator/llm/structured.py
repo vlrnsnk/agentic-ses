@@ -14,7 +14,15 @@ T = TypeVar("T", bound=BaseModel)
 class StructuredOutputError(Exception):
     """Raised when structured output validation fails after repair attempt."""
 
-    pass
+    def __init__(
+        self,
+        message: str,
+        tokens: int = 0,
+        cost_usd: float = 0.0,
+    ) -> None:
+        super().__init__(message)
+        self.tokens = tokens
+        self.cost_usd = cost_usd
 
 
 def _extract_json(text: str) -> str:
@@ -80,7 +88,9 @@ async def complete_structured(
     # If output was truncated at max_tokens, don't attempt repair (truncated JSON is not repairable)
     if response.stop_reason == "max_tokens":
         raise StructuredOutputError(
-            "output truncated at max_tokens; raise max_tokens or shorten the output"
+            "output truncated at max_tokens; raise max_tokens or shorten the output",
+            tokens=total_input_tokens + total_output_tokens,
+            cost_usd=total_cost,
         )
 
     json_text = _extract_json(response.text)
@@ -114,5 +124,7 @@ async def complete_structured(
         except (ValidationError, json.JSONDecodeError):
             raise StructuredOutputError(
                 f"Failed to get valid JSON after repair attempt. "
-                f"Original error: {e}. Repair output: {repair_response.text}"
+                f"Original error: {e}. Repair output: {repair_response.text}",
+                tokens=total_input_tokens + total_output_tokens,
+                cost_usd=total_cost,
             ) from None

@@ -8,6 +8,7 @@ import pytest
 from orchestrator.llm.anthropic_client import AnthropicClient
 from orchestrator.llm.base import LLMResponse
 from orchestrator.llm.fake import FakeClient
+from orchestrator.llm.structured import StructuredOutputError
 
 
 class TestFakeClient:
@@ -158,7 +159,7 @@ class TestAnthropicClient:
     @patch("orchestrator.llm.anthropic_client.AsyncAnthropic")
     @pytest.mark.asyncio
     async def test_complete_with_only_thinking_block_raises(self, mock_anthropic_class):
-        """Only thinking blocks raises clear error."""
+        """Only thinking blocks raises StructuredOutputError with usage info."""
         mock_client = AsyncMock()
         mock_anthropic_class.return_value = mock_client
 
@@ -170,5 +171,12 @@ class TestAnthropicClient:
         mock_client.messages.create = AsyncMock(return_value=mock_message)
 
         client = AnthropicClient()
-        with pytest.raises(ValueError, match="model returned no text content"):
+        with pytest.raises(
+            StructuredOutputError, match="model returned no text content"
+        ) as exc_info:
             await client.complete(system="sys", user="user", model="claude-haiku-5-5")
+
+        # Error should carry usage info
+        error = exc_info.value
+        assert error.tokens == 15  # 10 input + 5 output
+        assert error.cost_usd > 0  # Should have cost based on pricing

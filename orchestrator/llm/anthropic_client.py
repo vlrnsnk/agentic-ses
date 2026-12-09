@@ -6,6 +6,7 @@ from typing import Final
 from anthropic import AsyncAnthropic
 
 from orchestrator.llm.base import LLMResponse
+from orchestrator.llm.structured import StructuredOutputError
 
 # Source: https://www.anthropic.com/claude-haiku-5-5 (checked 2026-12-08)
 # Prices per million tokens for prompts up to 100K tokens. Above 100K the rate
@@ -39,15 +40,7 @@ class AnthropicClient:
             max_tokens=max_tokens,
         )
 
-        # Extract text from response - only from text blocks (ignore thinking blocks)
-        text_blocks = [
-            block for block in response.content if getattr(block, "type", None) == "text"
-        ]
-        if not text_blocks:
-            raise ValueError("model returned no text content")
-        text = "".join(block.text for block in text_blocks)
-
-        # Calculate cost from usage
+        # Calculate cost from usage (even if no text content)
         input_tokens = response.usage.input_tokens
         output_tokens = response.usage.output_tokens
 
@@ -55,6 +48,20 @@ class AnthropicClient:
         input_cost = (input_tokens / 1_000_000) * pricing[0]
         output_cost = (output_tokens / 1_000_000) * pricing[1]
         cost_usd = input_cost + output_cost
+        total_tokens = input_tokens + output_tokens
+
+        # Extract text from response - only from text blocks (ignore thinking blocks)
+        text_blocks = [
+            block for block in response.content if getattr(block, "type", None) == "text"
+        ]
+        if not text_blocks:
+            # Raise StructuredOutputError with usage info so failed calls are billed
+            raise StructuredOutputError(
+                "model returned no text content",
+                tokens=total_tokens,
+                cost_usd=cost_usd,
+            )
+        text = "".join(block.text for block in text_blocks)
 
         return LLMResponse(
             text=text,

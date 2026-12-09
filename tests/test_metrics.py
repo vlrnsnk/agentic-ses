@@ -389,6 +389,26 @@ def test_render_table():
     assert "E2E (s)" in table
     assert "65.0" in table
     assert "Total Cost (USD)" in table
-    assert "0.06" in table
+    # Cost should be formatted with 4 decimals
+    assert "0.0600" in table
     assert "Total Tokens" in table
     assert "600" in table
+
+
+def test_render_table_four_decimals():
+    """Test that render_table shows cost with 4 decimals."""
+    metrics = {
+        "success_rate": 1.0,
+        "retries": 0,
+        "rollbacks": 0,
+        "safe_stops": 0,
+        "mttr_seconds": 0.0,
+        "e2e_seconds": 10.0,
+        "total_cost_usd": 0.0013,
+        "total_tokens": 100,
+    }
+
+    table = render_table(metrics)
+    assert "$0.0013" in table
+    # Should NOT show only 2 decimals (0.00)
+    assert "$0.00 |" not in table  # This would be the 2-decimal version

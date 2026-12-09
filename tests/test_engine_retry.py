@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from orchestrator.engine import Engine
+from orchestrator.llm.structured import StructuredOutputError
 from orchestrator.models import NodeResult, NodeSpec, Status
 
 
@@ -409,6 +410,77 @@ class TestEngineRetry:
         ]
         assert len(safe_stop_records) == 1
         assert "retries exhausted" in safe_stop_records[0]["detail"]
+
+    @pytest.mark.asyncio
+    async def test_structured_output_error_cost_accounted_in_state_and_audit(self, workdir: Path):
+        """Handler raising StructuredOutputError with tokens/cost_usd increments state.cost_usd
+        and audit retry/safe_stop records show tokens and cost_usd."""
+        call_count = {"count": 0}
+
+        async def failing_handler(ctx):
+            call_count["count"] += 1
+            # Raise StructuredOutputError with tokens and cost_usd
+            raise StructuredOutputError(
+                "Failed to get valid JSON",
+                tokens=500,
+                cost_usd=0.01,
+            )
+
+        specs = [
+            NodeSpec(id="a", depends_on=[], entry_gates=[], exit_gates=[], max_retries=2),
+            NodeSpec(id="b", depends_on=["a"], entry_gates=[], exit_gates=[], max_retries=2),
+        ]
+
+        handlers = {
+            "a": self._make_simple_handler("a"),
+            "b": failing_handler,
+        }
+
+        engine = Engine(
+            specs=specs,
+            handlers=handlers,
+            workdir=workdir,
+            run_id="run-1",
+            approvals=None,
+            cost_cap_usd=10.0,  # High cap so we don't hit it
+        )
+
+        final_state = await engine.run()
+
+        # Node b should be FAILED after retries exhausted
+        assert final_state.nodes["b"].status == Status.FAILED
+        # Handler should be called 3 times (initial + 2 retries)
+        assert call_count["count"] == 3
+        # attempts should equal max_retries (2)
+        assert final_state.nodes["b"].attempts == 2
+
+        # state.cost_usd should include cost from all 3 failed attempts (0.01 * 3 = 0.03)
+        # plus node a's cost (0.001) = 0.031
+        assert final_state.cost_usd == 0.031
+
+        # Read audit log
+        audit_path = workdir / "audit.jsonl"
+        audit_lines = audit_path.read_text().strip().split("\n")
+        audit_records = [json.loads(line) for line in audit_lines]
+
+        # Should have 2 retry records for node b (attempt 1 and attempt 2)
+        retry_records = [r for r in audit_records if r["decision"] == "retry" and r["node"] == "b"]
+        assert len(retry_records) == 2
+        # Each retry record should show tokens=500 and cost_usd=0.01
+        for retry_record in retry_records:
+            assert retry_record.get("tokens") == 500
+            assert retry_record.get("cost_usd") == 0.01
+
+        # Should have safe_stop record with tokens and cost_usd
+        safe_stop_records = [
+            r for r in audit_records if r["decision"] == "safe_stop" and r["node"] == "b"
+        ]
+        assert len(safe_stop_records) == 1
+        safe_stop_record = safe_stop_records[0]
+        # The safe_stop is triggered after the third exception (retry exhausted)
+        # The exception tokens=500, cost_usd=0.01 are passed to _trigger_safe_stop
+        assert safe_stop_record.get("tokens") == 500
+        assert safe_stop_record.get("cost_usd") == 0.01
 
 
 if __name__ == "__main__":

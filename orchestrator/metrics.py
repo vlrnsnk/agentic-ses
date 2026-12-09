@@ -163,7 +163,7 @@ def render_table(metrics: dict) -> str:
         f"| Safe Stops | {metrics['safe_stops']} |",
         f"| MTTR (s) | {metrics['mttr_seconds']:.1f} |",
         f"| E2E (s) | {metrics['e2e_seconds']:.1f} |",
-        f"| Total Cost (USD) | ${metrics['total_cost_usd']:.2f} |",
+        f"| Total Cost (USD) | ${metrics['total_cost_usd']:.4f} |",
         f"| Total Tokens | {metrics['total_tokens']} |",
     ]
     return "\n".join(lines)

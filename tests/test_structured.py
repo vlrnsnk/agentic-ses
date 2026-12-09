@@ -234,3 +234,57 @@ async def test_fenced_without_language_hint():
 
     assert result.name == "no-hint"
     assert result.value == 888
+
+
+@pytest.mark.asyncio
+async def test_structured_output_error_carries_tokens_and_cost():
+    """Test that StructuredOutputError includes tokens and cost_usd from all calls."""
+    # First response malformed, second also malformed -> error raised with total tokens/cost
+    client = FakeClient(
+        [
+            '{"name": "bad1", "value": "oops"}',
+            # First attempt: invalid (~50 chars = 12 tokens)
+            '{"name": "bad2", "value": "still bad"}',
+            # Repair attempt: still invalid (~55 chars = 13 tokens)
+        ]
+    )
+
+    with pytest.raises(StructuredOutputError) as exc_info:
+        await complete_structured(
+            client=client,
+            model_cls=SimpleOutput,
+            system="",
+            user="",
+            model="fake",
+        )
+
+    error = exc_info.value
+    assert hasattr(error, "tokens")
+    assert hasattr(error, "cost_usd")
+    # Total tokens from both calls (FakeClient uses len(text)//4 for both input and output)
+    # First call: ~50 chars -> 12 tokens each -> 24 total
+    # Second call: ~55 chars -> 13 tokens each -> 26 total
+    # Total: ~50 tokens
+    assert error.tokens > 0
+    assert error.cost_usd == 0.0  # FakeClient cost is always 0
+
+
+@pytest.mark.asyncio
+async def test_max_tokens_error_carries_tokens_and_cost():
+    """Test that max_tokens error includes tokens and cost_usd."""
+    client = FakeClient([('{"name": "truncated', "max_tokens")])
+
+    with pytest.raises(StructuredOutputError) as exc_info:
+        await complete_structured(
+            client=client,
+            model_cls=SimpleOutput,
+            system="",
+            user="",
+            model="fake",
+        )
+
+    error = exc_info.value
+    assert hasattr(error, "tokens")
+    assert hasattr(error, "cost_usd")
+    assert error.tokens > 0
+    assert error.cost_usd == 0.0
