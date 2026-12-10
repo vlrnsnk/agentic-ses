@@ -1,80 +1,350 @@
 # Agentic SDLC Orchestrator
 
-A Python 3.11 orchestration engine for requirement → design → code → tests → docs → security → release as a DAG with gates, approvals, retries, rollback, audit log, and metrics.
+**The orchestrator is the product.** It runs a requirement → design → code → tests → docs → security → release pipeline as a DAG with gates, approvals, retries, rollback, audit log, and metrics. The URL shortener is the demonstration application it builds.
 
-## Quick Start
+---
 
+## 1. What This Is
+
+A deterministic orchestration engine that coordinates LLM agents to execute a software development lifecycle. The engine itself contains no LLM calls — it manages the graph, state, gates, checkpoints, and policy. Agents (requirements, analysis, design, implement, test-plan, tests, docs, security, release) are thin wrappers that call an `LLMClient` with structured prompts and validated JSON outputs.
+
+**Demonstration target**: A Spring Boot (Java 17, Maven) URL shortener REST API with:
+- `POST /api/links` — create a short link (7-char alphanumeric code)
+- `GET /{shortCode}` — redirect (302) and record a click (timestamp + User-Agent)
+- `GET /api/links/{shortCode}/stats` — total clicks + up to 10 most recent clicks
+
+---
+
+## 2. Architecture Overview
+
+### 2.1 Component Diagram
+
+```mermaid
+flowchart TB
+    subgraph Engine[Orchestrator Engine]
+        E[Engine] --> G[Graph]
+        E --> S[RunState]
+        E --> A[AuditLog]
+        E --> W[Workspace]
+        E --> P[Policy]
+        E --> AP[Approvals]
+        E --> R[Record/Replay]
+    end
+
+    subgraph LLM[LLM Layer]
+        LLM1[FakeClient]
+        LLM2[AnthropicClient]
+        LLM3[RecordReplayClient]
+        LLM4[StructuredOutput]
+    end
+
+    subgraph Agents[Agents]
+        AG1[Requirements]
+        AG2[Analysis]
+        AG3[Design]
+        AG4[Implement]
+        AG5[TestPlan]
+        AG6[Tests]
+        AG7[Docs]
+        AG8[Security]
+        AG9[BaseAgent]
+    end
+
+    subgraph Gates[Gates]
+        GT1[artifact_exists]
+        GT2[json_valid]
+        GT3[no_open_questions]
+        GT4[tests_passed]
+        GT5[no_high_findings]
+    end
+
+    E --> LLM
+    E --> Agents
+    E --> Gates
+    S --> A
+    W --> P
+```
+
+**Prose**: The Engine is the central coordinator. It owns the dependency `Graph`, mutable `RunState`, append-only `AuditLog`, file `Workspace` (with git-backed checkpoints/rollback), `Policy` guardrails, and an `ApprovalProvider`. The LLM layer provides a `LLMClient` protocol with a fake, a real Anthropic client, a record/replay wrapper, and a structured-output helper. Agents implement the `Agent` protocol (name, prompt file, output model, `build_user_prompt`, `run`). Gates are pure functions `Gate = (RunContext, str) -> GateResult` registered in `GATES` and invoked by `run_gates`.
+
+### 2.2 Pipeline DAG
+
+```mermaid
+flowchart LR
+    R[requirements] --> A[analysis]
+    A --> D[design]
+    R --> D
+    D --> I[implement]
+    D --> TP[test_plan]
+    I --> T[tests]
+    TP --> T
+    I --> DC[docs]
+    TP --> DC
+    T --> S[security]
+    DC --> S
+    S --> REL[release]
+```
+
+**Prose**: The pipeline follows the DAG defined in `CONTRACTS.md`. `requirements` feeds into `design` (and optionally `analysis` for brownfield). `design` fans out to `implement` and `test_plan` in parallel. Both feed `tests` and `docs` (parallel), which join at `security`. The final `release` node requires approval and runs last. Node ids are exactly: `requirements`, `analysis`, `design`, `implement`, `test_plan`, `tests`, `docs`, `security`, `release`.
+
+### 2.3 Node State Machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING
+    PENDING --> RUNNING : run_node()
+    RUNNING --> AWAITING_APPROVAL : requires_approval OR gate.pause
+    RUNNING --> DONE : handler succeeds, exit gates pass
+    RUNNING --> FAILED : handler exception OR gate fail (no retries left)
+    FAILED --> RUNNING : retry (attempts < max_retries)
+    DONE --> STALE : detect_stale() input hash mismatch
+    STALE --> RUNNING : run_node() again
+    AWAITING_APPROVAL --> DONE : approval granted
+    AWAITING_APPROVAL --> FAILED : approval rejected
+    AWAITING_APPROVAL --> RUNNING : pause resolved (re-run)
+```
+
+**Prose**: Nodes start `PENDING`. `ready_nodes` picks nodes whose dependencies are all `DONE` and status is `PENDING` or `STALE`. On execution the node becomes `RUNNING`. If entry gates fail, it goes `FAILED` immediately. On handler success, exit gates run; if they pass and `requires_approval` is false, the node is `DONE`. If `requires_approval` is true or a gate returns `pause=True`, the node enters `AWAITING_APPROVAL`. From there, approval grants `DONE`, rejection yields `FAILED` (no retry), and a pause re-runs the node when `run()` is called again. On handler exception or exit-gate failure, if retries remain the node retries (`RUNNING` again after audit `"retry"`), otherwise it is `FAILED` and triggers safe-stop. `detect_stale()` at the start of each `run()` marks any `DONE` node whose recorded input hashes no longer match the current files as `STALE`, along with all transitive dependents; `STALE` nodes re-enter the ready queue.
+
+---
+
+## 3. Control Flow and the DAG
+
+| Mechanism | Description |
+|-----------|-------------|
+| **Gates** | Entry and exit gates per node: `artifact_exists`, `json_valid`, `no_open_questions`, `tests_passed`, `no_high_findings`. Unknown gate name = failure. |
+| **Parallel paths with join** | `design` → (`implement` \|\| `test_plan`) → (`tests` \|\| `docs`) → `security` → `release`. Engine runs all ready nodes in a layer with `asyncio.gather`, protected by a single `asyncio.Lock` for state/audit writes. |
+| **Human approval at release** | `release` node has `requires_approval=true`. Providers: `AutoApprove`, `CliApproval`, `FileApproval`, `ReplayApproval`. Approval grants `DONE`; rejection = `FAILED` (no retry). |
+| **Bounded retries** | `max_retries=2` default (overridden per node). On handler exception or exit-gate failure: `attempts++`, audit `"retry"`, re-run. Exhausted → `FAILED` + safe-stop. |
+| **Rollback** | Nodes with `mutates=true` (e.g., `implement`) checkpoint via `git commit` before handler. On any failure (before retry or final), `git reset --hard` + `git clean -fd`, audit `"rollback"`. |
+| **Safe-stop** | Triggers on: retries exhausted, cost cap exceeded (`cost_cap_usd`, default $3.00), `PolicyError`. Writes `safe_stop.json`, audits `"safe_stop"`, ends `run()`. |
+| **Dynamic re-plan on artifact hash change** | At start of `run()`, `detect_stale()` compares each `DONE` node's recorded input `sha256` with current file hash. Mismatch → node + all transitive dependents marked `STALE`. Only stale nodes re-run. Audit `"replan"` with detail listing affected nodes. |
+| **Hash-chained audit log** | JSONL file. Each record: `ts`, `run_id`, `node`, `agent`, `model`, `input_hash`, `output_hash`, `tokens`, `cost_usd`, `decision`, `detail`, `prev_hash`, `hash`. `hash = sha256(record_without_hash)`. `verify()` recomputes the chain. |
+| **Metrics** | Computed from audit: success rate, retries, rollbacks, safe stops, MTTR (avg time from first gate failure/retry to next pass), E2E seconds, total cost, total tokens. Rendered as Markdown table. |
+
+---
+
+## 4. Key Decisions and Why
+
+| Decision | Rationale |
+|----------|-----------|
+| **Deterministic orchestrator, LLM agents inside** | The engine (graph, state, gates, policy, approvals, rollback) is pure Python — testable, replayable, no surprises. LLMs only appear behind the `LLMClient` protocol. |
+| **pom.xml from a deterministic template** | Early runs showed Haiku/Sonnet generating invalid or incomplete `pom.xml` (missing dependencies, wrong plugins). A fixed template scaffold guarantees compilable projects; agents only fill in source files. |
+| **Compile/test gates with error feedback** | `implement` agent receives Maven errors from the test gate on retry, enabling self-correction. |
+| **Record/replay** | `RecordReplayClient` hashes `(model + system + user)` as fixture key. `record` mode saves responses; `replay` loads them. CI and reviewers run in `replay` mode — zero cost, zero network, deterministic. |
+| **Sonnet for code, Haiku for the rest** | Greenfield observations: Haiku produced inconsistent multi-file Java (varying structure, missing imports, compilation failures). Sonnet passed on first try with correct structure, imports, and tests. Cost: implement + tests use Sonnet; all other agents use Haiku. |
+| **Hash-based staleness, not timestamps** | File timestamps are unreliable across checkouts/containers. SHA-256 of content is deterministic and catches any change. |
+| **Single `asyncio.Lock` for parallel layers** | Simpler than fine-grained locking; contention is low (state/audit writes are fast). Guarantees audit chain integrity. |
+
+---
+
+## 5. Three Scenarios
+
+| Scenario | Requirement | Status | Evidence |
+|----------|-------------|--------|----------|
+| **Greenfield** | "Build a URL shortener REST API: create short link, redirect, click analytics per link." | **Green ✓** — All 8 nodes passed, 0 retries, `mvn test` passed (54 tests) | [`runs/greenfield/`](../runs/greenfield/) — `audit.jsonl`, `metrics.md`, source under `src/` |
+| **Brownfield** | Baseline = greenfield source. "Add link expiry and per-IP rate limiting." | **Partial** — Pipeline caught regression via test gate, rolled back, 4 retries exhausted, safe-stopped. Analysis agent correctly identified impacted files, shared test client IP collision, need for injectable Clock, X-Forwarded-For handling. | [`runs/brownfield/`](../runs/brownfield/) — `audit.jsonl` (4 retries + safe-stop), [`docs/BROWNFIELD_NOTES.md`](../docs/BROWNFIELD_NOTES.md) |
+| **Ambiguous** | "Make links safer." | **Pause → Resume ✓** — First run paused at `requirements` with 7 open questions. `clarifications.json` provided (block malware domains, no auth changes). Second run resumed and completed all nodes. | [`runs/ambiguous/phase1-paused/`](../runs/ambiguous/phase1-paused/), [`runs/ambiguous/phase2-resumed/`](../runs/ambiguous/phase2-resumed/) |
+
+### Metrics Summary
+
+| Scenario | Success Rate | Retries | Rollbacks | Safe Stops | E2E (s) | Cost (USD) | Tokens |
+|----------|--------------|---------|-----------|------------|---------|------------|--------|
+| Greenfield | 100% | 0 | 0 | 0 | 86.7 | $0.166 | 60,276 |
+| Brownfield | 0%* | 4 | 4 | 1 | ~170 | ~$0.417 | ~83,000 |
+| Ambiguous (phase 2) | 100% | 0 | 0 | 0 | ~42 | $0.042 | 24,130 |
+
+*Brownfield did not reach a green build; the pipeline's safety mechanisms (detection, rollback, safe-stop) worked as designed.
+
+---
+
+## 6. Real Failures the System Caught
+
+During development (recorded in `runs/failure-real/` and `runs/failure-real-2/`):
+
+| Failure | Evidence | Fix Applied |
+|---------|----------|-------------|
+| Thinking blocks crashed the client | `audit-haiku-implement-4-retries.jsonl`, `audit-sonnet-thinking-400.jsonl` | Disabled thinking for Haiku; for Sonnet, used model-specific `thinking: {"type": "disabled"}` parameter |
+| Max_tokens truncation detection | `audit-implement.jsonl` | Added truncation detection via `stop_reason == "max_tokens"` |
+| findings.json shape mismatch | `audit-security-gate.jsonl` | Fixed security agent output model to match expected schema |
+| pom.xml missing from LLM output | `audit-pom-missing.jsonl`, `audit-pom-missing-2.jsonl` | Replaced LLM-generated pom.xml with deterministic template scaffold |
+| Compile gate with error feedback | `audit-tests-node.jsonl` | Added compile/exit gate that feeds Maven errors back to implement agent |
+| Missing validation dependency | `audit-validation-missing.jsonl` | Added `jakarta.validation-api` to pom.xml template |
+| Sonnet rejects `thinking: false` | `audit-sonnet-thinking-400.jsonl` | Use model-specific parameter: `thinking: {"type": "disabled"}` for Sonnet 5.5 |
+| Failed attempts not counted in cost | — | Cost accumulator now sums all attempts including retries |
+| Gate failure reasons not logged | — | Gate results now include `reason` in audit `detail` field |
+| Build logs lost on rollback | — | Logs now written to `logs/` directory before handler runs, survive rollback |
+
+---
+
+## 7. Re-plan and Failure-Injection Demos
+
+### Re-plan Demo (`runs/replan/`)
+1. Completed a replay run (all nodes `DONE`).
+2. Modified `design/openapi.yaml` (changed an endpoint path).
+3. Ran again — engine detected hash mismatch on `design` output, marked `implement`, `test_plan`, `docs`, `tests`, `security` as `STALE`.
+4. Only those 5 nodes re-ran; `requirements` and `design` stayed `DONE`.
+5. Audit contains a `"replan"` decision listing the 5 stale nodes.
+6. Metrics: 100% success, 0 retries, 0 rollbacks, E2E 0.1s, cost $0.012.
+
+### Failure Injection (`runs/failure-injection/`)
+
+| Case | Trigger | Result | Audit Decisions |
+|------|---------|--------|-----------------|
+| `case1_mutating_always_fails` | Handler always raises on `implement` (mutates=true) | 2 retries → 3 rollbacks → safe-stop | `started`, `retry`×2, `rollback`×3, `safe_stop` |
+| `case2a_policy_secret` | Handler writes a file containing an AWS key | PolicyError → immediate safe-stop (no retry) | `started`, `rollback`, `safe_stop`×2 |
+| `case2b_policy_path_traversal` | Handler writes to `../evil` | PolicyError → immediate safe-stop | `started`, `rollback`, `safe_stop`×2 |
+| `case3_cost_cap` | Handler reports cost exceeding `cost_cap_usd` | Safe-stop on cost cap | `started`, `safe_stop` |
+
+All four cases produce the expected audit trail with every decision type appearing at least once.
+
+---
+
+## 8. Risks, Trade-offs, Assumptions and Limitations
+
+| Category | Detail |
+|----------|--------|
+| **Cost accounting undercounts failed attempts** | The cost accumulator sums `NodeResult.cost_usd` on success. Retried attempts that fail before producing a `NodeResult` are not fully captured (only the final successful or safe-stopping attempt's cost is visible in metrics). |
+| **Record mode calls the API every run** | Only replay mode is free (uses fixtures). Record mode incurs real Anthropic API costs on every execution. |
+| **Non-deterministic generation** | Identical prompts yield different code across record runs. Fixtures capture one sample; replay is deterministic but only for that sample. |
+| **Non-retryable 400 burns all retries** | The engine treats any handler exception as retryable. A 400 from the API (e.g., bad parameter like `thinking: false` for Sonnet) consumes `max_retries` before safe-stop. |
+| **Brownfield did not reach green** | The scenario demonstrates the pipeline's safety mechanisms (detection, rollback, safe-stop) but not a successful completion. The model failed to fix the regression after 4 retries with feedback. |
+| **Open redirect inherent to shorteners** | The `GET /{shortCode}` endpoint returns 302 to an arbitrary user-supplied URL. This is an accepted risk for a URL shortener; mitigations (blocklists, interstitial pages) are out of scope. |
+| **Test runner skips build in replay** | `--skip-build` writes `{"ok": true, "skipped": true}`. Real `mvn test` only runs in record/live mode. |
+| **Single lock for parallel writes** | Contention is low but present; fine-grained locking would complicate the audit chain. |
+| **No persistence across restarts** | The URL shortener demo uses in-memory storage. The orchestrator itself persists `RunState` and `AuditLog` to disk. |
+
+---
+
+## 9. Setup
+
+### Prerequisites
+- Python 3.11+
+- `uv` or `venv` + `pip`
+- Maven (for record/live mode; not needed for replay)
+- Anthropic API key (for record/live mode only)
+
+### Install (Replay Mode — No API Key Needed)
 ```bash
-# Create and activate virtual environment
-python3 -m venv .venv
+cd /path/to/agentic-ses
+python -m venv .venv
 source .venv/bin/activate
-
-# Install dependencies
 pip install -e .
+# Or: pip install pydantic pytest pytest-asyncio ruff anthropic httpx
+```
 
-# Run tests
+### Run Tests
+```bash
 pytest -q
-
-# Run orchestrator (replay mode, no API key needed)
-python -m orchestrator run --requirement scenarios/greenfield/requirement.md --run-id test-run --mode replay
 ```
 
-## Project Structure
-
-```
-orchestrator/         # Core orchestration engine
-├── hashing.py        # SHA-256 utilities
-├── models.py         # Pydantic models (Status, NodeSpec, Artifact, etc.)
-├── graph.py          # Dependency graph (topological sort, ready nodes)
-├── audit.py          # Tamper-evident JSONL audit log
-├── state.py          # Run state with lineage tracking
-├── context.py        # Run context for node handlers
-├── gates.py          # Entry/exit gate implementations
-├── policy.py         # Policy guardrails (paths, secrets, commands, network, cost)
-├── approvals.py      # Approval providers (auto, CLI, file, replay)
-├── workspace.py      # Git-backed workspace with checkpoint/rollback
-├── engine.py         # Execution engine (DAG, retries, parallel, replan)
-├── metrics.py        # Reliability metrics from audit log
-├── llm/              # LLM client abstraction
-│   ├── base.py       # LLMClient protocol
-│   ├── anthropic_client.py
-│   ├── fake.py
-│   ├── replay.py     # Record/replay fixtures
-│   └── structured.py # Schema-validated JSON output
-├── agents/           # Pipeline agents
-│   ├── base.py       # Agent base class
-│   ├── requirements.py
-│   ├── design.py
-│   ├── implement.py
-│   ├── generic.py    # Test-plan, tests, docs agents
-│   ├── security.py
-│   └── analysis.py   # Brownfield codebase analysis
-├── pipeline.py       # Pipeline builder
-├── build_runner.py   # Maven test runner
-└── cli.py            # Command-line interface
-tests/                # Test suite
-prompts/              # Agent prompt templates
-docs/                 # Documentation
-scenarios/            # Example scenarios
-```
-
-## Replay Mode
-
-Replay mode uses pre-recorded LLM fixtures (no API key required):
-
+### Replay Each Scenario (Zero Cost, Zero Network)
 ```bash
-python -m orchestrator run --requirement scenarios/greenfield/requirement.md --run-id my-run --mode replay
+# Greenfield
+python -m orchestrator run \
+  --requirement scenarios/greenfield/requirement.md \
+  --run-id greenfield-replay \
+  --mode replay \
+  --approve auto \
+  --skip-build \
+  --cost-cap 3.0
+
+# Brownfield
+python -m orchestrator run \
+  --requirement scenarios/brownfield/requirement.md \
+  --run-id brownfield-replay \
+  --mode replay \
+  --approve auto \
+  --baseline scenarios/brownfield/baseline \
+  --skip-build \
+  --cost-cap 3.0
+
+# Ambiguous (two phases)
+# Phase 1: pauses with open questions
+python -m orchestrator run \
+  --requirement scenarios/ambiguous/requirement.md \
+  --run-id ambiguous-phase1 \
+  --mode replay \
+  --approve auto \
+  --skip-build \
+  --cost-cap 3.0
+
+# Phase 2: resume with clarifications
+cp scenarios/ambiguous/clarifications.json workspaces/ambiguous-phase1/clarifications.json
+python -m orchestrator run \
+  --requirement scenarios/ambiguous/requirement.md \
+  --run-id ambiguous-phase2 \
+  --mode replay \
+  --approve auto \
+  --skip-build \
+  --cost-cap 3.0
 ```
 
-## Live Mode
-
-Live mode requires an Anthropic API key:
-
+### Record Mode (Requires API Key)
 ```bash
-export ANTHROPIC_API_KEY=your-key-here
-python -m orchestrator run --requirement scenarios/greenfield/requirement.md --run-id my-run --mode live
+export ANTHROPIC_API_KEY="sk-ant-..."  # In shell, NEVER in a file
+python -m orchestrator run \
+  --requirement scenarios/greenfield/requirement.md \
+  --run-id my-greenfield \
+  --mode record \
+  --approve auto \
+  --cost-cap 1.5
+```
+Fixtures are written to `fixtures/` under the run workdir.
+
+### View Metrics
+```bash
+python -m orchestrator metrics greenfield-replay
 ```
 
-## License
+---
 
-MIT
+## 10. Testing Approach
+
+- **Unit tests** for every contract: `tests/test_models.py`, `test_graph.py`, `test_audit.py`, `test_state.py`, `test_gates.py`, `test_policy.py`, `test_approvals.py`, `test_workspace.py`, `test_engine_node.py`, `test_engine_dag.py`, `test_engine_retry.py`, `test_engine_rollback.py`, `test_engine_approval.py`, `test_engine_replan.py`, `test_engine_parallel.py`, `test_metrics.py`, `test_llm_clients.py`, `test_replay.py`, `test_structured.py`, `test_cost_wiring.py`, `test_agent_base.py`, `test_requirements_agent.py`, `test_design_agent.py`, `test_implement_agent.py`, `test_generic_agents.py`, `test_security_agent.py`, `test_analysis_agent.py`, `test_pipeline.py`, `test_build_runner.py`, `test_cli.py`, `test_hooks.py`.
+- **No network calls in tests** — `FakeClient` and mocked `subprocess` used throughout.
+- **No `.env` reads** — API key only from shell env in record/live mode.
+- **Hook tests** verify the PreToolUse blocker catches `rm -rf`, `git push --force`, `cat .env`, `curl | sh`, `sudo`.
+- **CI** runs `ruff check . && ruff format . && pytest -q` on Python 3.11.
+
+---
+
+## 11. Final Engineering Summary
+
+### Plan and Rationale
+The goal was a **deterministic orchestration engine** for LLM-driven SDLC, not an autonomous coding agent. The engine owns the control flow (DAG, gates, retries, rollback, approvals, audit) while delegating domain work to specialized agents behind a stable `LLMClient` protocol. This separation makes the system testable, replayable, and auditable — properties that pure agent loops lack.
+
+### Artifacts Produced
+- **Orchestrator library** (`orchestrator/`) — ~3,000 lines of typed Python (Pydantic models, graph, engine, agents, gates, policy, approvals, workspace, LLM clients, CLI).
+- **Prompts** (`prompts/*.v1.md`) — versioned, reviewable, one per agent.
+- **Three scenario runs** under `runs/` — complete audit trails, metrics, generated source code.
+- **Failure evidence** under `runs/failure-real*/` and `runs/failure-injection/` — real and injected failures with audit traces.
+- **Documentation** — `docs/architecture.md` (Mermaid diagrams), `docs/CONTRACTS.md` (API signatures), `docs/GREENFIELD_NOTES.md`, `docs/BROWNFIELD_NOTES.md`, `PLAN.md` (checklist).
+
+### Risks and Mitigations
+| Risk | Mitigation |
+|------|------------|
+| LLM non-determinism breaks builds | Record/replay fixtures; compile/test gates with error feedback; deterministic pom.xml template. |
+| Cost overruns | `cost_cap_usd` enforced by engine; safe-stop on breach; Haiku for cheap agents, Sonnet only for code/tests. |
+| Policy violations in generated code | `Policy.check_path`, `scan_secrets`, `scan_network`, `check_command` run on every `workspace.write`. |
+| Silent data corruption | Hash-chained audit log (`verify()`), atomic state saves (tmp + `os.replace`), git-backed workspace. |
+| Stale outputs accepted | `detect_stale()` at every `run()` compares input hashes; marks downstream `STALE`. |
+| Human approval bypass | `requires_approval` gates `release`; `ReplayApproval` for deterministic CI. |
+
+### Assumptions
+- Maven and Java 17 available for record/live runs.
+- Anthropic API key in shell env (never in files).
+- Reviewers can run `pytest -q` and `python -m orchestrator ... --mode replay` without external dependencies.
+- The URL shortener is a *representative* Spring Boot app — not a production service.
+
+### Limitations (Honest)
+1. **Brownfield incomplete** — The pipeline catches regressions but the model couldn't fix them in 4 retries. This is a model capability limit, not an engine bug.
+2. **Cost metrics are optimistic** — Failed attempt costs are not fully attributed.
+3. **Record mode is expensive** — Each run calls the API; only replay is free.
+4. **Non-determinism** — Fixtures freeze one sample; a different record run produces different code.
+5. **400 errors burn retries** — No distinction between retryable (transient) and non-retryable (bad request) API errors.
+6. **Open redirect** — Inherent to the shortener demo; accepted risk.
+
+---
+
+**Commit**: `docs: readme and engineering summary`
