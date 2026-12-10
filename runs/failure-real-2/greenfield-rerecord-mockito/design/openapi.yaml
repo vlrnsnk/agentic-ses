@@ -1,0 +1,145 @@
+openapi: 3.1.0
+info:
+ title: URL Shortener API
+ version: 1.0.0
+ description: Public, unauthenticated URL shortener prototype with in-memory storage.
+servers:
+ - url: http://localhost:8080
+paths:
+ /api/links:
+ post:
+ operationId: createLink
+ summary: Create a short link for a long URL
+ description: Always generates a new system-generated 7-character case-sensitive alphanumeric code. No deduplication and no custom aliases.
+ requestBody:
+ required: true
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/CreateLinkRequest'
+ responses:
+ '201':
+ description: Short link created
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/ShortLink'
+ '400':
+ description: Invalid long URL (not a syntactically valid absolute http or https URL)
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/ErrorResponse'
+ /{code}:
+ get:
+ operationId: redirectLink
+ summary: Redirect a short code to its long URL
+ description: Responds with HTTP 302 and records a click (timestamp and user agent only) synchronously before responding.
+ parameters:
+ - $ref: '#/components/parameters/Code'
+ responses:
+ '302':
+ description: Redirect to the long URL
+ headers:
+ Location:
+ description: The original long URL
+ schema:
+ type: string
+ format: uri
+ '404':
+ description: Unknown short code
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/ErrorResponse'
+ /api/links/{code}/analytics:
+ get:
+ operationId: getLinkAnalytics
+ summary: Get analytics for a short link
+ description: Returns total click count and the last 10 clicks (timestamp and user agent only). Publicly accessible.
+ parameters:
+ - $ref: '#/components/parameters/Code'
+ responses:
+ '200':
+ description: Analytics for the link
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/LinkAnalytics'
+ '404':
+ description: Unknown short code
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/ErrorResponse'
+components:
+ parameters:
+ Code:
+ name: code
+ in: path
+ required: true
+ description: 7-character case-sensitive alphanumeric short code
+ schema:
+ type: string
+ pattern: '^[A-Za-z0-9]{7}$'
+ schemas:
+ CreateLinkRequest:
+ type: object
+ required: [longUrl]
+ properties:
+ longUrl:
+ type: string
+ format: uri
+ description: Absolute http or https URL
+ pattern: '^https?://.+'
+ additionalProperties: false
+ ShortLink:
+ type: object
+ required: [code, longUrl, shortUrl, createdAt]
+ properties:
+ code:
+ type: string
+ pattern: '^[A-Za-z0-9]{7}$'
+ longUrl:
+ type: string
+ format: uri
+ shortUrl:
+ type: string
+ format: uri
+ createdAt:
+ type: string
+ format: date-time
+ Click:
+ type: object
+ required: [timestamp, userAgent]
+ properties:
+ timestamp:
+ type: string
+ format: date-time
+ userAgent:
+ type: string
+ nullable: true
+ LinkAnalytics:
+ type: object
+ required: [code, totalClicks, recentClicks]
+ properties:
+ code:
+ type: string
+ totalClicks:
+ type: integer
+ format: int64
+ minimum: 0
+ recentClicks:
+ type: array
+ maxItems: 10
+ description: Up to the last 10 clicks, most recent first
+ items:
+ $ref: '#/components/schemas/Click'
+ ErrorResponse:
+ type: object
+ required: [status, message]
+ properties:
+ status:
+ type: integer
+ message:
+ type: string

@@ -1,0 +1,146 @@
+{
+  "tasks": [
+    {
+      "id": "task-1",
+      "title": "Set up Maven project with Java 17 and Spring Boot dependencies (web, validation, test)",
+      "depends_on": []
+    },
+    {
+      "id": "task-2",
+      "title": "Define domain model classes: ShortLink, Click, LinkStats",
+      "depends_on": [
+        "task-1"
+      ]
+    },
+    {
+      "id": "task-3",
+      "title": "Define repository interfaces LinkRepository and LinkStatsRepository",
+      "depends_on": [
+        "task-2"
+      ]
+    },
+    {
+      "id": "task-4",
+      "title": "Implement in-memory repository implementations using ConcurrentHashMap",
+      "depends_on": [
+        "task-3"
+      ]
+    },
+    {
+      "id": "task-5",
+      "title": "Implement thread-safe LinkStats recording with atomic total count and bounded 10-click window",
+      "depends_on": [
+        "task-4"
+      ]
+    },
+    {
+      "id": "task-6",
+      "title": "Implement secure random short code generator (7 chars, 62-char alphabet) with collision retry",
+      "depends_on": [
+        "task-1"
+      ]
+    },
+    {
+      "id": "task-7",
+      "title": "Implement URL validation (absolute http/https only) for long URLs",
+      "depends_on": [
+        "task-1"
+      ]
+    },
+    {
+      "id": "task-8",
+      "title": "Implement LinkService for create operation",
+      "depends_on": [
+        "task-4",
+        "task-6",
+        "task-7"
+      ]
+    },
+    {
+      "id": "task-9",
+      "title": "Implement RedirectService to resolve code, record click synchronously, and return long URL",
+      "depends_on": [
+        "task-5",
+        "task-8"
+      ]
+    },
+    {
+      "id": "task-10",
+      "title": "Implement AnalyticsService to return total clicks and last 10 clicks",
+      "depends_on": [
+        "task-5",
+        "task-8"
+      ]
+    },
+    {
+      "id": "task-11",
+      "title": "Implement POST /api/links controller with request validation and 201/400 responses",
+      "depends_on": [
+        "task-8"
+      ]
+    },
+    {
+      "id": "task-12",
+      "title": "Implement GET /{code} redirect controller returning 302 with Location header and 404 for unknown codes",
+      "depends_on": [
+        "task-9"
+      ]
+    },
+    {
+      "id": "task-13",
+      "title": "Implement GET /api/links/{code}/analytics controller returning LinkAnalytics and 404 for unknown codes",
+      "depends_on": [
+        "task-10"
+      ]
+    },
+    {
+      "id": "task-14",
+      "title": "Implement global exception handling producing ErrorResponse JSON for 400, 404, and 500",
+      "depends_on": [
+        "task-11",
+        "task-12",
+        "task-13"
+      ]
+    },
+    {
+      "id": "task-15",
+      "title": "Configure public access (no authentication) and capture User-Agent header without storing IP addresses",
+      "depends_on": [
+        "task-12",
+        "task-13"
+      ]
+    },
+    {
+      "id": "task-16",
+      "title": "Write unit tests for code generator, URL validation, and LinkStats window/concurrency behavior",
+      "depends_on": [
+        "task-5",
+        "task-6",
+        "task-7"
+      ]
+    },
+    {
+      "id": "task-17",
+      "title": "Write service-level unit tests for LinkService, RedirectService, and AnalyticsService",
+      "depends_on": [
+        "task-9",
+        "task-10"
+      ]
+    },
+    {
+      "id": "task-18",
+      "title": "Write integration tests covering create, redirect (302), analytics, and error cases end to end",
+      "depends_on": [
+        "task-14",
+        "task-15"
+      ]
+    },
+    {
+      "id": "task-19",
+      "title": "Write README documenting API usage, in-memory limitations, and known risks",
+      "depends_on": [
+        "task-18"
+      ]
+    }
+  ]
+}

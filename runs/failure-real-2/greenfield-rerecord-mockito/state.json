@@ -1,0 +1,230 @@
+{
+  "run_id": "greenfield",
+  "nodes": {
+    "requirements": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "design": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "requirements.json": "6e760efbe5c5cc8484b2ff5985b8b149474f06f86447505487ed1d0165b7d0f5"
+      }
+    },
+    "implement": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "design/openapi.yaml": "164bc8a08b961a78e7c52bd21ab61b84a4ede9c24a8df7c3caf630e9ba8a5c3c",
+        "design/data-model.md": "dbd80d9ee0631660d136badc0e2af61a4a9a30062b98776ffb4ec20aa368bf95",
+        "design.json": "05490ae3c88a285804a458fbcbf704d7cbec9fa8addfa6aee52972197b5a45a5"
+      }
+    },
+    "test_plan": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "design/openapi.yaml": "164bc8a08b961a78e7c52bd21ab61b84a4ede9c24a8df7c3caf630e9ba8a5c3c",
+        "design/data-model.md": "dbd80d9ee0631660d136badc0e2af61a4a9a30062b98776ffb4ec20aa368bf95",
+        "design.json": "05490ae3c88a285804a458fbcbf704d7cbec9fa8addfa6aee52972197b5a45a5"
+      }
+    },
+    "docs": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "design/openapi.yaml": "164bc8a08b961a78e7c52bd21ab61b84a4ede9c24a8df7c3caf630e9ba8a5c3c",
+        "design/data-model.md": "dbd80d9ee0631660d136badc0e2af61a4a9a30062b98776ffb4ec20aa368bf95",
+        "design.json": "05490ae3c88a285804a458fbcbf704d7cbec9fa8addfa6aee52972197b5a45a5"
+      }
+    },
+    "tests": {
+      "status": "FAILED",
+      "attempts": 4,
+      "inputs": {}
+    },
+    "security": {
+      "status": "PENDING",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "release": {
+      "status": "PENDING",
+      "attempts": 0,
+      "inputs": {}
+    }
+  },
+  "artifacts": {
+    "requirements.json": {
+      "path": "requirements.json",
+      "sha256": "6e760efbe5c5cc8484b2ff5985b8b149474f06f86447505487ed1d0165b7d0f5",
+      "produced_by": "requirements"
+    },
+    "design/openapi.yaml": {
+      "path": "design/openapi.yaml",
+      "sha256": "164bc8a08b961a78e7c52bd21ab61b84a4ede9c24a8df7c3caf630e9ba8a5c3c",
+      "produced_by": "design"
+    },
+    "design/data-model.md": {
+      "path": "design/data-model.md",
+      "sha256": "dbd80d9ee0631660d136badc0e2af61a4a9a30062b98776ffb4ec20aa368bf95",
+      "produced_by": "design"
+    },
+    "design.json": {
+      "path": "design.json",
+      "sha256": "05490ae3c88a285804a458fbcbf704d7cbec9fa8addfa6aee52972197b5a45a5",
+      "produced_by": "design"
+    },
+    "docs/API.md": {
+      "path": "docs/API.md",
+      "sha256": "dd95602132df16a3629f6aa9f1fb141fe6f2d0733bd5564a48d0c19327555483",
+      "produced_by": "docs"
+    },
+    "docs/README.md": {
+      "path": "docs/README.md",
+      "sha256": "79fe6dbe1539d8d2325e0eec69d110d9ecadeaf61cf62ec6927a3c1bc83b78d4",
+      "produced_by": "docs"
+    },
+    "pom.xml": {
+      "path": "pom.xml",
+      "sha256": "20955396e02cb15c40bfb70c70ddb59d2f4395738dfc91130e46062c4bfed4e6",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/ShortenerApplication.java": {
+      "path": "src/main/java/com/example/shortener/ShortenerApplication.java",
+      "sha256": "f337a9c519567dff9f842fab4ed2bbf1acded4d7b793b2f464439cf7796658e2",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/model/ShortLink.java": {
+      "path": "src/main/java/com/example/shortener/model/ShortLink.java",
+      "sha256": "1cecb65edf22110969eec7e8781e5083ade1908a17fec5597866a9cd18a1e551",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/model/Click.java": {
+      "path": "src/main/java/com/example/shortener/model/Click.java",
+      "sha256": "6935bea26daa7970b1a03b9d931d87c27cbfc0ab60d43e044999b872807bbfb3",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/model/CreateLinkRequest.java": {
+      "path": "src/main/java/com/example/shortener/model/CreateLinkRequest.java",
+      "sha256": "e79d6985a8aac1db350f68aa99668140d4206a69520cc505fb32566bb6ba9bd8",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/model/LinkAnalytics.java": {
+      "path": "src/main/java/com/example/shortener/model/LinkAnalytics.java",
+      "sha256": "3ea2a4522eca4470c6596a225bc63e7f1ba1d502684314fa0d95e3f46a0cff82",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/model/ErrorResponse.java": {
+      "path": "src/main/java/com/example/shortener/model/ErrorResponse.java",
+      "sha256": "e90ff47613813ac566c0caf384118162ac5fd94020a446dbee2afc0e960be54f",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/repository/LinkRepository.java": {
+      "path": "src/main/java/com/example/shortener/repository/LinkRepository.java",
+      "sha256": "90706fa179a89a0f6705caf01e8ef1c0de6f8fa415c9e502b71d4d71bbd5e4df",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/service/LinkService.java": {
+      "path": "src/main/java/com/example/shortener/service/LinkService.java",
+      "sha256": "09d1ea941d2575738f0de4014181e241e1bf51014ff03265348fde6e0a41db7d",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/exception/BadRequestException.java": {
+      "path": "src/main/java/com/example/shortener/exception/BadRequestException.java",
+      "sha256": "02389ff9547bad7baba15411548319a4bf7857b8ea0f4b4b607f1def14f868d5",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/exception/NotFoundException.java": {
+      "path": "src/main/java/com/example/shortener/exception/NotFoundException.java",
+      "sha256": "9d91d604e0904a0da88da1b5584ec499ccef82102dedd18a47ac67be5df890f1",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/controller/LinkController.java": {
+      "path": "src/main/java/com/example/shortener/controller/LinkController.java",
+      "sha256": "546d22cc61eb88d3d52e2a80163e71c03a1582aa38d2dcde110b129e07ec9655",
+      "produced_by": "implement"
+    },
+    "src/main/resources/application.properties": {
+      "path": "src/main/resources/application.properties",
+      "sha256": "98e6f773a6af2a2025dd6af785441a843f2e0260961c9af9c05d006c985b9e28",
+      "produced_by": "implement"
+    },
+    "test-plan.md": {
+      "path": "test-plan.md",
+      "sha256": "b0030c92b9c6c7be64cf30afda2a2aae7917facb7abbc678b4086925e56c8c3d",
+      "produced_by": "test_plan"
+    }
+  },
+  "lineage": [
+    {
+      "node": "requirements",
+      "produced": [
+        "requirements.json"
+      ],
+      "consumed": {}
+    },
+    {
+      "node": "design",
+      "produced": [
+        "design/openapi.yaml",
+        "design/data-model.md",
+        "design.json"
+      ],
+      "consumed": {
+        "requirements.json": "6e760efbe5c5cc8484b2ff5985b8b149474f06f86447505487ed1d0165b7d0f5"
+      }
+    },
+    {
+      "node": "docs",
+      "produced": [
+        "docs/API.md",
+        "docs/README.md"
+      ],
+      "consumed": {
+        "design/openapi.yaml": "164bc8a08b961a78e7c52bd21ab61b84a4ede9c24a8df7c3caf630e9ba8a5c3c",
+        "design/data-model.md": "dbd80d9ee0631660d136badc0e2af61a4a9a30062b98776ffb4ec20aa368bf95",
+        "design.json": "05490ae3c88a285804a458fbcbf704d7cbec9fa8addfa6aee52972197b5a45a5"
+      }
+    },
+    {
+      "node": "implement",
+      "produced": [
+        "pom.xml",
+        "src/main/java/com/example/shortener/ShortenerApplication.java",
+        "src/main/java/com/example/shortener/model/ShortLink.java",
+        "src/main/java/com/example/shortener/model/Click.java",
+        "src/main/java/com/example/shortener/model/CreateLinkRequest.java",
+        "src/main/java/com/example/shortener/model/LinkAnalytics.java",
+        "src/main/java/com/example/shortener/model/ErrorResponse.java",
+        "src/main/java/com/example/shortener/repository/LinkRepository.java",
+        "src/main/java/com/example/shortener/service/LinkService.java",
+        "src/main/java/com/example/shortener/exception/BadRequestException.java",
+        "src/main/java/com/example/shortener/exception/NotFoundException.java",
+        "src/main/java/com/example/shortener/controller/LinkController.java",
+        "src/main/resources/application.properties"
+      ],
+      "consumed": {
+        "design/openapi.yaml": "164bc8a08b961a78e7c52bd21ab61b84a4ede9c24a8df7c3caf630e9ba8a5c3c",
+        "design/data-model.md": "dbd80d9ee0631660d136badc0e2af61a4a9a30062b98776ffb4ec20aa368bf95",
+        "design.json": "05490ae3c88a285804a458fbcbf704d7cbec9fa8addfa6aee52972197b5a45a5"
+      }
+    },
+    {
+      "node": "test_plan",
+      "produced": [
+        "test-plan.md"
+      ],
+      "consumed": {
+        "design/openapi.yaml": "164bc8a08b961a78e7c52bd21ab61b84a4ede9c24a8df7c3caf630e9ba8a5c3c",
+        "design/data-model.md": "dbd80d9ee0631660d136badc0e2af61a4a9a30062b98776ffb4ec20aa368bf95",
+        "design.json": "05490ae3c88a285804a458fbcbf704d7cbec9fa8addfa6aee52972197b5a45a5"
+      }
+    }
+  ],
+  "cost_usd": 0.0536856,
+  "safe_stop": "retries exhausted: tests (exit gate: Tests failed: STDOUT:\n[ERROR] Tests run: 17, Failures: 0, Errors: 17, Skipped: 0, Time elapsed: 0.583 s <<< FAILURE! -- in com.example.shortener.LinkServiceTest\n[ERROR] com.example.shortener.LinkServiceTest.analytics_unknown_throwsNotFound -- Time elapsed: 0.365 s <<< ERROR!\norg.mockito.exceptions.base.MockitoException: \n\nMockito cannot mock this class: class com.example.shortener.repository.LinkRepository.\n\nIf you're not sure why you're getting this error, please open an issue on GitHub.\n\n\nJava              )",
+  "paused": null
+}
