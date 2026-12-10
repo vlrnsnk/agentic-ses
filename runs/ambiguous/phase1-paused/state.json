@@ -1,0 +1,50 @@
+{
+  "run_id": "ambiguous",
+  "nodes": {
+    "requirements": {
+      "status": "AWAITING_APPROVAL",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "design": {
+      "status": "PENDING",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "implement": {
+      "status": "PENDING",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "test_plan": {
+      "status": "PENDING",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "docs": {
+      "status": "PENDING",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "tests": {
+      "status": "PENDING",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "security": {
+      "status": "PENDING",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "release": {
+      "status": "PENDING",
+      "attempts": 0,
+      "inputs": {}
+    }
+  },
+  "artifacts": {},
+  "lineage": [],
+  "cost_usd": 0.0,
+  "safe_stop": null,
+  "paused": "Open questions in requirements.json: Which links are in scope: user-generated content, outbound/external links, internal navigation, email links, redirect/forwarding links, or all of the above?, What threats should be addressed: phishing, malware distribution, open redirects, reverse tabnabbing, unsafe protocols (e.g., javascript:, data:), mixed content, or something else?, Should external links be warned about, sanitized, rewritten through a safety/interstitial page, or checked against a reputation or blocklist service?, Is there a preferred or required third-party service (e.g., Google Safe Browsing, VirusTotal) or is an in-house solution acceptable?, What are the acceptable latency and user-experience constraints (e.g., can link checks be asynchronous, is an interstitial page acceptable)?, What are the success criteria and how will 'safer' be measured?, Are there compliance or regulatory requirements (e.g., GDPR implications of sending URLs to third-party services) that apply?"
+}

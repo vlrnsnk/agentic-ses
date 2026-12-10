@@ -1,0 +1,9 @@
+{
+  "answers": [
+    {"question": "What does safer mean?", "answer": "Prevent abuse of the shortener: reject target URLs on a configurable blocklist of domains."},
+    {"question": "Authentication or user accounts?", "answer": "No. Out of scope."},
+    {"question": "Where does the blocklist come from?", "answer": "A property app.blocked-domains (comma-separated), default empty. No external services."},
+    {"question": "What happens when a blocked domain is submitted?", "answer": "POST /api/links returns 400 with an error message. Redirects are unchanged."},
+    {"question": "Tech stack?", "answer": "Java 17, Spring Boot, Maven, in-memory storage, as in the greenfield scenario."}
+  ]
+}

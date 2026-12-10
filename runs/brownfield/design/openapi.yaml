@@ -1,0 +1,134 @@
+openapi: 3.1.0
+info:
+ title: URL Shortener API
+ version: 1.1.0
+ description: URL shortener with optional link expiry and per-IP rate limiting of link creation.
+paths:
+ /api/links:
+ post:
+ summary: Create a short link
+ operationId: createLink
+ requestBody:
+ required: true
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/CreateLinkRequest'
+ responses:
+ '201':
+ description: Link created
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/LinkResponse'
+ '400':
+ description: Invalid input (malformed URL or invalid expiresInMinutes)
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/ErrorResponse'
+ '429':
+ description: Rate limit exceeded (more than max-requests POSTs per fixed window from this client IP)
+ headers:
+ Retry-After:
+ description: Seconds until the current rate limit window resets
+ schema:
+ type: integer
+ minimum: 1
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/ErrorResponse'
+ /{code}:
+ get:
+ summary: Redirect to the original URL and record a click
+ operationId: redirectLink
+ parameters:
+ - $ref: '#/components/parameters/Code'
+ responses:
+ '302':
+ description: Redirect to the long URL
+ headers:
+ Location:
+ schema:
+ type: string
+ format: uri
+ '404':
+ description: Unknown code
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/ErrorResponse'
+ '410':
+ description: Link has expired; no click is recorded
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/ErrorResponse'
+ /api/links/{code}/analytics:
+ get:
+ summary: Read link statistics (readable for expired links)
+ operationId: getLinkAnalytics
+ parameters:
+ - $ref: '#/components/parameters/Code'
+ responses:
+ '200':
+ description: Link statistics
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/LinkResponse'
+ '404':
+ description: Unknown code
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/ErrorResponse'
+components:
+ parameters:
+ Code:
+ name: code
+ in: path
+ required: true
+ schema:
+ type: string
+ schemas:
+ CreateLinkRequest:
+ type: object
+ required: [longUrl]
+ additionalProperties: false
+ properties:
+ longUrl:
+ type: string
+ format: uri
+ expiresInMinutes:
+ type: integer
+ minimum: 1
+ maximum: 525600000
+ description: Optional lifetime in minutes from creation. Omitted means the link never expires.
+ LinkResponse:
+ type: object
+ required: [code, longUrl, createdAt, totalClicks]
+ properties:
+ code:
+ type: string
+ longUrl:
+ type: string
+ createdAt:
+ type: string
+ format: date-time
+ expiresAt:
+ type: string
+ format: date-time
+ description: Present only when the link has an expiry.
+ totalClicks:
+ type: integer
+ minimum: 0
+ ErrorResponse:
+ type: object
+ required: [error]
+ properties:
+ error:
+ type: string
+ message:
+ type: string

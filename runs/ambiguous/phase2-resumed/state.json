@@ -1,0 +1,327 @@
+{
+  "run_id": "ambiguous",
+  "nodes": {
+    "requirements": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "design": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "requirements.json": "678adc38f6e39235845a89e7916242f0fd10255eedcd66f391a2c9f933ebbbdd"
+      }
+    },
+    "implement": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "design/openapi.yaml": "bf38e448d4ca491415d150a4c5e8d4c992b2f5367347211bb2b2209dd31b9697",
+        "design/data-model.md": "cf78c407df7c57d9e7386f05678edd74d39f902ddd80802749a7dd74dc5b1f48",
+        "design.json": "6513b642bcf1b1486c8bf3c656df354b8cba716ebd6148dbd416a8b220e8ceec"
+      }
+    },
+    "test_plan": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "design/openapi.yaml": "bf38e448d4ca491415d150a4c5e8d4c992b2f5367347211bb2b2209dd31b9697",
+        "design/data-model.md": "cf78c407df7c57d9e7386f05678edd74d39f902ddd80802749a7dd74dc5b1f48",
+        "design.json": "6513b642bcf1b1486c8bf3c656df354b8cba716ebd6148dbd416a8b220e8ceec"
+      }
+    },
+    "docs": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "design/openapi.yaml": "bf38e448d4ca491415d150a4c5e8d4c992b2f5367347211bb2b2209dd31b9697",
+        "design/data-model.md": "cf78c407df7c57d9e7386f05678edd74d39f902ddd80802749a7dd74dc5b1f48",
+        "design.json": "6513b642bcf1b1486c8bf3c656df354b8cba716ebd6148dbd416a8b220e8ceec"
+      }
+    },
+    "tests": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "pom.xml": "20955396e02cb15c40bfb70c70ddb59d2f4395738dfc91130e46062c4bfed4e6",
+        "src/main/java/com/example/shortener/UrlShortenerApplication.java": "4ddc8d37b0a7d4a12b5abea26facd3a145fb5d89a5082d5cd3b3fe3ef26cd5fd",
+        "src/main/java/com/example/shortener/Link.java": "202826c29029831cb38aca1906ee91b213c3d572eebfd40a29581736470247eb",
+        "src/main/java/com/example/shortener/CreateLinkRequest.java": "7c550fcb5b8ac52f6cded2569e56fdf7f50c52f0ab724e79f774f87c38d660f1",
+        "src/main/java/com/example/shortener/ErrorResponse.java": "7477ff6a3552130099c12920e9fc915a57188f9522873a358f44d236e48615c8",
+        "src/main/java/com/example/shortener/LinkRepository.java": "4914cd8bf3786c74f6a1c11f5722360ae560d9ca37ebf75457123d4a0ce2d2b9",
+        "src/main/java/com/example/shortener/DomainBlocklistService.java": "37dc394fc83358fc07fffcd12565407bdec4fcb32db2b1704440275b5ca481a5",
+        "src/main/java/com/example/shortener/InvalidLinkException.java": "c6d1cb6ee947e5c78ac312a98b923e45bd51ce06848240c2793d5f5f2a34bddf",
+        "src/main/java/com/example/shortener/LinkNotFoundException.java": "a7763b0c7a2ee2a044b5784051dd43807d07de0570b79a612f8e69073d50bca0",
+        "src/main/java/com/example/shortener/LinkService.java": "57c56882d8b822fb435dbe2a7bf8d56dcf60a88acd5e2bacbdaf18a9d4b39146",
+        "src/main/java/com/example/shortener/LinkController.java": "497eb20badcfb3d1aecce91306ce3ac1b4582a1d08c1891f9769aed5cb4282a9",
+        "src/main/java/com/example/shortener/GlobalExceptionHandler.java": "3e4ac7faca85a988e6958306c97d8ca0959f5d5873c57459f18270a24991b012",
+        "src/main/resources/application.properties": "450b47f87488d8967e8ae6321608c420ced30eabecf5c9523bc5393d74131b73",
+        "test-plan.md": "dd1890d9ec39212d3a37e41b425abbf151003fe39013c6f7effbe4540f272b27"
+      }
+    },
+    "security": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "pom.xml": "20955396e02cb15c40bfb70c70ddb59d2f4395738dfc91130e46062c4bfed4e6",
+        "src/main/java/com/example/shortener/UrlShortenerApplication.java": "4ddc8d37b0a7d4a12b5abea26facd3a145fb5d89a5082d5cd3b3fe3ef26cd5fd",
+        "src/main/java/com/example/shortener/Link.java": "202826c29029831cb38aca1906ee91b213c3d572eebfd40a29581736470247eb",
+        "src/main/java/com/example/shortener/CreateLinkRequest.java": "7c550fcb5b8ac52f6cded2569e56fdf7f50c52f0ab724e79f774f87c38d660f1",
+        "src/main/java/com/example/shortener/ErrorResponse.java": "7477ff6a3552130099c12920e9fc915a57188f9522873a358f44d236e48615c8",
+        "src/main/java/com/example/shortener/LinkRepository.java": "4914cd8bf3786c74f6a1c11f5722360ae560d9ca37ebf75457123d4a0ce2d2b9",
+        "src/main/java/com/example/shortener/DomainBlocklistService.java": "37dc394fc83358fc07fffcd12565407bdec4fcb32db2b1704440275b5ca481a5",
+        "src/main/java/com/example/shortener/InvalidLinkException.java": "c6d1cb6ee947e5c78ac312a98b923e45bd51ce06848240c2793d5f5f2a34bddf",
+        "src/main/java/com/example/shortener/LinkNotFoundException.java": "a7763b0c7a2ee2a044b5784051dd43807d07de0570b79a612f8e69073d50bca0",
+        "src/main/java/com/example/shortener/LinkService.java": "57c56882d8b822fb435dbe2a7bf8d56dcf60a88acd5e2bacbdaf18a9d4b39146",
+        "src/main/java/com/example/shortener/LinkController.java": "497eb20badcfb3d1aecce91306ce3ac1b4582a1d08c1891f9769aed5cb4282a9",
+        "src/main/java/com/example/shortener/GlobalExceptionHandler.java": "3e4ac7faca85a988e6958306c97d8ca0959f5d5873c57459f18270a24991b012",
+        "src/main/resources/application.properties": "450b47f87488d8967e8ae6321608c420ced30eabecf5c9523bc5393d74131b73",
+        "test_report.json": "044f5ea77f1da6839bc682adef1c0b9143bde17635b056ed31ef86dbc73d9780",
+        "docs/API.md": "9e0cbce00ee69ac254e6b4447143bf7d5f2786d198740b1dfd1b4f483cd40767",
+        "docs/README.md": "edc5fa21c39a912b6c229679845493930f0568a7232c28df84fba8657a179de3"
+      }
+    },
+    "release": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "findings.json": "feb51742f3be37271a28601676a745b2fdf693258bbe6a40526cff2a1ec0013a"
+      }
+    }
+  },
+  "artifacts": {
+    "requirements.json": {
+      "path": "requirements.json",
+      "sha256": "678adc38f6e39235845a89e7916242f0fd10255eedcd66f391a2c9f933ebbbdd",
+      "produced_by": "requirements"
+    },
+    "design/openapi.yaml": {
+      "path": "design/openapi.yaml",
+      "sha256": "bf38e448d4ca491415d150a4c5e8d4c992b2f5367347211bb2b2209dd31b9697",
+      "produced_by": "design"
+    },
+    "design/data-model.md": {
+      "path": "design/data-model.md",
+      "sha256": "cf78c407df7c57d9e7386f05678edd74d39f902ddd80802749a7dd74dc5b1f48",
+      "produced_by": "design"
+    },
+    "design.json": {
+      "path": "design.json",
+      "sha256": "6513b642bcf1b1486c8bf3c656df354b8cba716ebd6148dbd416a8b220e8ceec",
+      "produced_by": "design"
+    },
+    "docs/API.md": {
+      "path": "docs/API.md",
+      "sha256": "9e0cbce00ee69ac254e6b4447143bf7d5f2786d198740b1dfd1b4f483cd40767",
+      "produced_by": "docs"
+    },
+    "docs/README.md": {
+      "path": "docs/README.md",
+      "sha256": "edc5fa21c39a912b6c229679845493930f0568a7232c28df84fba8657a179de3",
+      "produced_by": "docs"
+    },
+    "test-plan.md": {
+      "path": "test-plan.md",
+      "sha256": "dd1890d9ec39212d3a37e41b425abbf151003fe39013c6f7effbe4540f272b27",
+      "produced_by": "test_plan"
+    },
+    "pom.xml": {
+      "path": "pom.xml",
+      "sha256": "20955396e02cb15c40bfb70c70ddb59d2f4395738dfc91130e46062c4bfed4e6",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/UrlShortenerApplication.java": {
+      "path": "src/main/java/com/example/shortener/UrlShortenerApplication.java",
+      "sha256": "4ddc8d37b0a7d4a12b5abea26facd3a145fb5d89a5082d5cd3b3fe3ef26cd5fd",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/Link.java": {
+      "path": "src/main/java/com/example/shortener/Link.java",
+      "sha256": "202826c29029831cb38aca1906ee91b213c3d572eebfd40a29581736470247eb",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/CreateLinkRequest.java": {
+      "path": "src/main/java/com/example/shortener/CreateLinkRequest.java",
+      "sha256": "7c550fcb5b8ac52f6cded2569e56fdf7f50c52f0ab724e79f774f87c38d660f1",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/ErrorResponse.java": {
+      "path": "src/main/java/com/example/shortener/ErrorResponse.java",
+      "sha256": "7477ff6a3552130099c12920e9fc915a57188f9522873a358f44d236e48615c8",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/LinkRepository.java": {
+      "path": "src/main/java/com/example/shortener/LinkRepository.java",
+      "sha256": "4914cd8bf3786c74f6a1c11f5722360ae560d9ca37ebf75457123d4a0ce2d2b9",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/DomainBlocklistService.java": {
+      "path": "src/main/java/com/example/shortener/DomainBlocklistService.java",
+      "sha256": "37dc394fc83358fc07fffcd12565407bdec4fcb32db2b1704440275b5ca481a5",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/InvalidLinkException.java": {
+      "path": "src/main/java/com/example/shortener/InvalidLinkException.java",
+      "sha256": "c6d1cb6ee947e5c78ac312a98b923e45bd51ce06848240c2793d5f5f2a34bddf",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/LinkNotFoundException.java": {
+      "path": "src/main/java/com/example/shortener/LinkNotFoundException.java",
+      "sha256": "a7763b0c7a2ee2a044b5784051dd43807d07de0570b79a612f8e69073d50bca0",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/LinkService.java": {
+      "path": "src/main/java/com/example/shortener/LinkService.java",
+      "sha256": "57c56882d8b822fb435dbe2a7bf8d56dcf60a88acd5e2bacbdaf18a9d4b39146",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/LinkController.java": {
+      "path": "src/main/java/com/example/shortener/LinkController.java",
+      "sha256": "497eb20badcfb3d1aecce91306ce3ac1b4582a1d08c1891f9769aed5cb4282a9",
+      "produced_by": "implement"
+    },
+    "src/main/java/com/example/shortener/GlobalExceptionHandler.java": {
+      "path": "src/main/java/com/example/shortener/GlobalExceptionHandler.java",
+      "sha256": "3e4ac7faca85a988e6958306c97d8ca0959f5d5873c57459f18270a24991b012",
+      "produced_by": "implement"
+    },
+    "src/main/resources/application.properties": {
+      "path": "src/main/resources/application.properties",
+      "sha256": "450b47f87488d8967e8ae6321608c420ced30eabecf5c9523bc5393d74131b73",
+      "produced_by": "implement"
+    },
+    "test_report.json": {
+      "path": "test_report.json",
+      "sha256": "044f5ea77f1da6839bc682adef1c0b9143bde17635b056ed31ef86dbc73d9780",
+      "produced_by": "tests"
+    },
+    "findings.json": {
+      "path": "findings.json",
+      "sha256": "feb51742f3be37271a28601676a745b2fdf693258bbe6a40526cff2a1ec0013a",
+      "produced_by": "security"
+    }
+  },
+  "lineage": [
+    {
+      "node": "requirements",
+      "produced": [
+        "requirements.json"
+      ],
+      "consumed": {}
+    },
+    {
+      "node": "design",
+      "produced": [
+        "design/openapi.yaml",
+        "design/data-model.md",
+        "design.json"
+      ],
+      "consumed": {
+        "requirements.json": "678adc38f6e39235845a89e7916242f0fd10255eedcd66f391a2c9f933ebbbdd"
+      }
+    },
+    {
+      "node": "docs",
+      "produced": [
+        "docs/API.md",
+        "docs/README.md"
+      ],
+      "consumed": {
+        "design/openapi.yaml": "bf38e448d4ca491415d150a4c5e8d4c992b2f5367347211bb2b2209dd31b9697",
+        "design/data-model.md": "cf78c407df7c57d9e7386f05678edd74d39f902ddd80802749a7dd74dc5b1f48",
+        "design.json": "6513b642bcf1b1486c8bf3c656df354b8cba716ebd6148dbd416a8b220e8ceec"
+      }
+    },
+    {
+      "node": "test_plan",
+      "produced": [
+        "test-plan.md"
+      ],
+      "consumed": {
+        "design/openapi.yaml": "bf38e448d4ca491415d150a4c5e8d4c992b2f5367347211bb2b2209dd31b9697",
+        "design/data-model.md": "cf78c407df7c57d9e7386f05678edd74d39f902ddd80802749a7dd74dc5b1f48",
+        "design.json": "6513b642bcf1b1486c8bf3c656df354b8cba716ebd6148dbd416a8b220e8ceec"
+      }
+    },
+    {
+      "node": "implement",
+      "produced": [
+        "pom.xml",
+        "src/main/java/com/example/shortener/UrlShortenerApplication.java",
+        "src/main/java/com/example/shortener/Link.java",
+        "src/main/java/com/example/shortener/CreateLinkRequest.java",
+        "src/main/java/com/example/shortener/ErrorResponse.java",
+        "src/main/java/com/example/shortener/LinkRepository.java",
+        "src/main/java/com/example/shortener/DomainBlocklistService.java",
+        "src/main/java/com/example/shortener/InvalidLinkException.java",
+        "src/main/java/com/example/shortener/LinkNotFoundException.java",
+        "src/main/java/com/example/shortener/LinkService.java",
+        "src/main/java/com/example/shortener/LinkController.java",
+        "src/main/java/com/example/shortener/GlobalExceptionHandler.java",
+        "src/main/resources/application.properties"
+      ],
+      "consumed": {
+        "design/openapi.yaml": "bf38e448d4ca491415d150a4c5e8d4c992b2f5367347211bb2b2209dd31b9697",
+        "design/data-model.md": "cf78c407df7c57d9e7386f05678edd74d39f902ddd80802749a7dd74dc5b1f48",
+        "design.json": "6513b642bcf1b1486c8bf3c656df354b8cba716ebd6148dbd416a8b220e8ceec"
+      }
+    },
+    {
+      "node": "tests",
+      "produced": [
+        "test_report.json"
+      ],
+      "consumed": {
+        "pom.xml": "20955396e02cb15c40bfb70c70ddb59d2f4395738dfc91130e46062c4bfed4e6",
+        "src/main/java/com/example/shortener/UrlShortenerApplication.java": "4ddc8d37b0a7d4a12b5abea26facd3a145fb5d89a5082d5cd3b3fe3ef26cd5fd",
+        "src/main/java/com/example/shortener/Link.java": "202826c29029831cb38aca1906ee91b213c3d572eebfd40a29581736470247eb",
+        "src/main/java/com/example/shortener/CreateLinkRequest.java": "7c550fcb5b8ac52f6cded2569e56fdf7f50c52f0ab724e79f774f87c38d660f1",
+        "src/main/java/com/example/shortener/ErrorResponse.java": "7477ff6a3552130099c12920e9fc915a57188f9522873a358f44d236e48615c8",
+        "src/main/java/com/example/shortener/LinkRepository.java": "4914cd8bf3786c74f6a1c11f5722360ae560d9ca37ebf75457123d4a0ce2d2b9",
+        "src/main/java/com/example/shortener/DomainBlocklistService.java": "37dc394fc83358fc07fffcd12565407bdec4fcb32db2b1704440275b5ca481a5",
+        "src/main/java/com/example/shortener/InvalidLinkException.java": "c6d1cb6ee947e5c78ac312a98b923e45bd51ce06848240c2793d5f5f2a34bddf",
+        "src/main/java/com/example/shortener/LinkNotFoundException.java": "a7763b0c7a2ee2a044b5784051dd43807d07de0570b79a612f8e69073d50bca0",
+        "src/main/java/com/example/shortener/LinkService.java": "57c56882d8b822fb435dbe2a7bf8d56dcf60a88acd5e2bacbdaf18a9d4b39146",
+        "src/main/java/com/example/shortener/LinkController.java": "497eb20badcfb3d1aecce91306ce3ac1b4582a1d08c1891f9769aed5cb4282a9",
+        "src/main/java/com/example/shortener/GlobalExceptionHandler.java": "3e4ac7faca85a988e6958306c97d8ca0959f5d5873c57459f18270a24991b012",
+        "src/main/resources/application.properties": "450b47f87488d8967e8ae6321608c420ced30eabecf5c9523bc5393d74131b73",
+        "test-plan.md": "dd1890d9ec39212d3a37e41b425abbf151003fe39013c6f7effbe4540f272b27"
+      }
+    },
+    {
+      "node": "security",
+      "produced": [
+        "findings.json"
+      ],
+      "consumed": {
+        "pom.xml": "20955396e02cb15c40bfb70c70ddb59d2f4395738dfc91130e46062c4bfed4e6",
+        "src/main/java/com/example/shortener/UrlShortenerApplication.java": "4ddc8d37b0a7d4a12b5abea26facd3a145fb5d89a5082d5cd3b3fe3ef26cd5fd",
+        "src/main/java/com/example/shortener/Link.java": "202826c29029831cb38aca1906ee91b213c3d572eebfd40a29581736470247eb",
+        "src/main/java/com/example/shortener/CreateLinkRequest.java": "7c550fcb5b8ac52f6cded2569e56fdf7f50c52f0ab724e79f774f87c38d660f1",
+        "src/main/java/com/example/shortener/ErrorResponse.java": "7477ff6a3552130099c12920e9fc915a57188f9522873a358f44d236e48615c8",
+        "src/main/java/com/example/shortener/LinkRepository.java": "4914cd8bf3786c74f6a1c11f5722360ae560d9ca37ebf75457123d4a0ce2d2b9",
+        "src/main/java/com/example/shortener/DomainBlocklistService.java": "37dc394fc83358fc07fffcd12565407bdec4fcb32db2b1704440275b5ca481a5",
+        "src/main/java/com/example/shortener/InvalidLinkException.java": "c6d1cb6ee947e5c78ac312a98b923e45bd51ce06848240c2793d5f5f2a34bddf",
+        "src/main/java/com/example/shortener/LinkNotFoundException.java": "a7763b0c7a2ee2a044b5784051dd43807d07de0570b79a612f8e69073d50bca0",
+        "src/main/java/com/example/shortener/LinkService.java": "57c56882d8b822fb435dbe2a7bf8d56dcf60a88acd5e2bacbdaf18a9d4b39146",
+        "src/main/java/com/example/shortener/LinkController.java": "497eb20badcfb3d1aecce91306ce3ac1b4582a1d08c1891f9769aed5cb4282a9",
+        "src/main/java/com/example/shortener/GlobalExceptionHandler.java": "3e4ac7faca85a988e6958306c97d8ca0959f5d5873c57459f18270a24991b012",
+        "src/main/resources/application.properties": "450b47f87488d8967e8ae6321608c420ced30eabecf5c9523bc5393d74131b73",
+        "test_report.json": "044f5ea77f1da6839bc682adef1c0b9143bde17635b056ed31ef86dbc73d9780",
+        "docs/API.md": "9e0cbce00ee69ac254e6b4447143bf7d5f2786d198740b1dfd1b4f483cd40767",
+        "docs/README.md": "edc5fa21c39a912b6c229679845493930f0568a7232c28df84fba8657a179de3"
+      }
+    },
+    {
+      "node": "release",
+      "produced": [],
+      "consumed": {
+        "findings.json": "feb51742f3be37271a28601676a745b2fdf693258bbe6a40526cff2a1ec0013a"
+      }
+    }
+  ],
+  "cost_usd": 0.0416722,
+  "safe_stop": null,
+  "paused": null
+}

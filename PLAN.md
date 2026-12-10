@@ -32,8 +32,8 @@
 - [x] Step 4.2 Build runner
 - [x] Step 4.3 CLI
 - [x] Step 5.1 Greenfield scenario
-- [ ] Step 5.2 Brownfield scenario
-- [ ] Step 5.3 Ambiguous scenario
+- [x] Step 5.2 Brownfield scenario (partial, see docs/BROWNFIELD_NOTES.md)
+- [x] Step 5.3 Ambiguous scenario
 - [ ] Step 5.4 Re-plan demo
 - [ ] Step 5.5 Failure injection (never cut)
 - [ ] Step 6.1 CI

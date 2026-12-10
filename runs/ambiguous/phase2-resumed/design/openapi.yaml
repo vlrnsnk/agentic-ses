@@ -1,0 +1,96 @@
+openapi: 3.1.0
+info:
+ title: URL Shortener API
+ version: 1.0.0
+ description: REST API for creating short links. Target URLs whose host matches a configured blocklist domain (or its subdomain) are rejected on creation.
+servers:
+ - url: http://localhost:8080
+paths:
+ /api/links:
+ post:
+ summary: Create a short link
+ operationId: createLink
+ requestBody:
+ required: true
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/CreateLinkRequest'
+ responses:
+ '201':
+ description: Short link created
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/Link'
+ '400':
+ description: Malformed input or target URL domain is blocked
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/ErrorResponse'
+ /{shortCode}:
+ get:
+ summary: Redirect to the target URL of a short link
+ operationId: redirectLink
+ parameters:
+ - name: shortCode
+ in: path
+ required: true
+ schema:
+ type: string
+ responses:
+ '302':
+ description: Redirect to the target URL
+ headers:
+ Location:
+ schema:
+ type: string
+ format: uri
+ '404':
+ description: Short link not found
+ content:
+ application/json:
+ schema:
+ $ref: '#/components/schemas/ErrorResponse'
+components:
+ schemas:
+ CreateLinkRequest:
+ type: object
+ required:
+ - targetUrl
+ properties:
+ targetUrl:
+ type: string
+ format: uri
+ maxLength: 2048
+ description: Target URL. Its host must not match a blocked domain.
+ Link:
+ type: object
+ required:
+ - shortCode
+ - targetUrl
+ properties:
+ shortCode:
+ type: string
+ targetUrl:
+ type: string
+ format: uri
+ createdAt:
+ type: string
+ format: date-time
+ ErrorResponse:
+ type: object
+ required:
+ - status
+ - message
+ properties:
+ status:
+ type: integer
+ example: 400
+ message:
+ type: string
+ example: Target URL domain is blocked
+ timestamp:
+ type: string
+ format: date-time

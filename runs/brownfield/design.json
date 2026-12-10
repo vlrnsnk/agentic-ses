@@ -1,0 +1,109 @@
+{
+  "tasks": [
+    {
+      "id": "task-1",
+      "title": "Add Clock bean configuration (ClockConfig) defaulting to Clock.systemUTC()",
+      "depends_on": []
+    },
+    {
+      "id": "task-2",
+      "title": "Add RateLimitProperties configuration class bound to app.ratelimit.* with defaults 10 and 60, and register in main application.properties",
+      "depends_on": []
+    },
+    {
+      "id": "task-3",
+      "title": "Create src/test/resources/application.properties with app.ratelimit.max-requests=1000 and merge any existing test-only settings",
+      "depends_on": []
+    },
+    {
+      "id": "task-4",
+      "title": "Extend ShortLink with nullable expiresAt field, accessor, isExpired(Instant now) method, and retain the original constructor via an overload",
+      "depends_on": []
+    },
+    {
+      "id": "task-5",
+      "title": "Create LinkExpiredException and map it to HTTP 410 with ErrorResponse body in GlobalExceptionHandler",
+      "depends_on": [
+        "task-4"
+      ]
+    },
+    {
+      "id": "task-6",
+      "title": "Update LinkService to take Clock (keep a backward-compatible constructor for existing tests), validate expiresInMinutes (positive, bounded, overflow-safe), compute expiresAt, and reject expired links in resolveAndRecord without recording clicks",
+      "depends_on": [
+        "task-1",
+        "task-4",
+        "task-5"
+      ]
+    },
+    {
+      "id": "task-7",
+      "title": "Add optional expiresInMinutes field to CreateLinkRequest and expiresAt to LinkResponse in Dtos; verify Jackson rejects non-integer and non-numeric values with 400",
+      "depends_on": [
+        "task-6"
+      ]
+    },
+    {
+      "id": "task-8",
+      "title": "Implement thread-safe fixed-window RateLimiter service using ConcurrentHashMap.compute, injected Clock and RateLimitProperties, returning remaining retry seconds when rejected, with stale-window eviction",
+      "depends_on": [
+        "task-1",
+        "task-2"
+      ]
+    },
+    {
+      "id": "task-9",
+      "title": "Create RateLimitExceededException carrying retryAfterSeconds and map it to HTTP 429 with Retry-After header and ErrorResponse body in GlobalExceptionHandler",
+      "depends_on": [
+        "task-8"
+      ]
+    },
+    {
+      "id": "task-10",
+      "title": "Integrate RateLimiter into LinkController.createLink keyed by request.getRemoteAddr(), invoked before LinkService.create so rejected requests create no link; leave redirect and analytics endpoints unlimited",
+      "depends_on": [
+        "task-7",
+        "task-9"
+      ]
+    },
+    {
+      "id": "task-11",
+      "title": "Add unit tests for LinkService expiry behavior (expiry boundary at expiresAt, no click recorded on expired redirect, analytics readable, invalid expiresInMinutes rejected)",
+      "depends_on": [
+        "task-6",
+        "task-7"
+      ]
+    },
+    {
+      "id": "task-12",
+      "title": "Add RateLimiterTest covering limit of 10 per window, reset after window, per-IP isolation, Retry-After computation, and concurrent access correctness",
+      "depends_on": [
+        "task-8"
+      ]
+    },
+    {
+      "id": "task-13",
+      "title": "Add integration tests for POST 400 on invalid expiry, 429 with Retry-After after 11th POST, 410 on expired redirect, redirects unlimited, and existing tests still passing",
+      "depends_on": [
+        "task-10",
+        "task-5",
+        "task-3"
+      ]
+    },
+    {
+      "id": "task-14",
+      "title": "Update existing LinkServiceTest and LinkControllerIntegrationTest only where constructor signatures require it; confirm no behavioral changes to existing assertions",
+      "depends_on": [
+        "task-6",
+        "task-10"
+      ]
+    },
+    {
+      "id": "task-15",
+      "title": "Document fixed-window burst behavior, per-instance limit scope, getRemoteAddr deployment caveat, and expiry semantics in README",
+      "depends_on": [
+        "task-13"
+      ]
+    }
+  ]
+}

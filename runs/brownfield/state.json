@@ -1,0 +1,113 @@
+{
+  "run_id": "brownfield",
+  "nodes": {
+    "requirements": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "analysis": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "requirements.json": "b8f853011a1d3c963f98154fadea16b848437be946f9fde24679c3521352aa12"
+      }
+    },
+    "design": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "analysis.json": "86f06dff76b9bf10e8f48546843218e2291ff42a9607d7aef8ebc8b1e27f71ba"
+      }
+    },
+    "implement": {
+      "status": "FAILED",
+      "attempts": 4,
+      "inputs": {}
+    },
+    "test_plan": {
+      "status": "PENDING",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "docs": {
+      "status": "PENDING",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "tests": {
+      "status": "PENDING",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "security": {
+      "status": "PENDING",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "release": {
+      "status": "PENDING",
+      "attempts": 0,
+      "inputs": {}
+    }
+  },
+  "artifacts": {
+    "requirements.json": {
+      "path": "requirements.json",
+      "sha256": "b8f853011a1d3c963f98154fadea16b848437be946f9fde24679c3521352aa12",
+      "produced_by": "requirements"
+    },
+    "analysis.json": {
+      "path": "analysis.json",
+      "sha256": "86f06dff76b9bf10e8f48546843218e2291ff42a9607d7aef8ebc8b1e27f71ba",
+      "produced_by": "analysis"
+    },
+    "design/openapi.yaml": {
+      "path": "design/openapi.yaml",
+      "sha256": "382ca10b8e5847e527abf3cb49f43b203d582761a5a3ffd7bec8f084f5ce0d0c",
+      "produced_by": "design"
+    },
+    "design/data-model.md": {
+      "path": "design/data-model.md",
+      "sha256": "a3bb259414431b74cc66d32a99508bff955b8a63858ad7cdbde12f79e577ba09",
+      "produced_by": "design"
+    },
+    "design.json": {
+      "path": "design.json",
+      "sha256": "7cf2e41e45f95ac18b0728f2012af69c1b83b34e6b735cd58e38e4141152d409",
+      "produced_by": "design"
+    }
+  },
+  "lineage": [
+    {
+      "node": "requirements",
+      "produced": [
+        "requirements.json"
+      ],
+      "consumed": {}
+    },
+    {
+      "node": "analysis",
+      "produced": [
+        "analysis.json"
+      ],
+      "consumed": {
+        "requirements.json": "b8f853011a1d3c963f98154fadea16b848437be946f9fde24679c3521352aa12"
+      }
+    },
+    {
+      "node": "design",
+      "produced": [
+        "design/openapi.yaml",
+        "design/data-model.md",
+        "design.json"
+      ],
+      "consumed": {
+        "analysis.json": "86f06dff76b9bf10e8f48546843218e2291ff42a9607d7aef8ebc8b1e27f71ba"
+      }
+    }
+  ],
+  "cost_usd": 0.4202062,
+  "safe_stop": "retries exhausted: implement",
+  "paused": null
+}

@@ -1,0 +1,28 @@
+{
+  "problem": "Enhance the existing URL shortener service (without rewriting it) to support (1) optional link expiry via an `expiresInMinutes` positive-integer field on POST /api/links, where redirects to expired links return 410 Gone while their stats remain readable, and (2) per-IP rate limiting of POST /api/links to at most 10 requests per fixed one-minute window, returning 429 with a Retry-After header when exceeded, while redirects remain unlimited. Existing endpoints and existing tests must continue to pass unchanged in behavior.",
+  "assumptions": [
+    "Links created without `expiresInMinutes` never expire (confirmed by clarification).",
+    "Expiry is computed at creation time as creation instant plus expiresInMinutes, using an injectable java.time.Clock.",
+    "Expired links are retained in storage; only the redirect endpoint is affected, and GET stats for expired links return normally (confirmed).",
+    "Rate limiting uses a fixed one-minute window per client IP, stored in memory, with no external dependencies (confirmed).",
+    "Client IP is obtained solely from request.getRemoteAddr(); X-Forwarded-For is ignored (confirmed).",
+    "The rate limit max requests and window length are configurable via app.ratelimit.max-requests (default 10) and app.ratelimit.window-seconds (default 60).",
+    "src/test/resources/application.properties will be added with app.ratelimit.max-requests=1000 so existing tests are unaffected (confirmed).",
+    "Rate limiting applies only to POST /api/links; it does not apply to redirects or stats reads.",
+    "Requests exceeding the limit are rejected before link creation logic runs, so they do not create links.",
+    "Invalid `expiresInMinutes` values (zero, negative, non-integer, or non-numeric) are rejected with a 400 Bad Request, consistent with existing validation behavior for invalid input.",
+    "No new libraries or dependencies are introduced (confirmed)."
+  ],
+  "open_questions": [],
+  "risks": [
+    "In-memory rate limit state is per-instance; in a multi-instance deployment limits are not shared across nodes, effectively multiplying the allowed rate. Acceptable only if single-instance is the deployment model.",
+    "In-memory rate limit map may grow unbounded with many distinct IPs unless stale window entries are evicted; a memory-growth risk under IP churn or abuse.",
+    "Fixed-window algorithm permits bursts of up to 20 requests across a window boundary (10 at the end of one window, 10 at the start of the next).",
+    "Using request.getRemoteAddr() behind a reverse proxy or load balancer will cause all clients to share one IP, causing legitimate users to be rate-limited collectively; this is a deployment configuration risk.",
+    "Concurrency: rate limit counters and link creation/expiry checks must be thread-safe to avoid races allowing extra requests through or inconsistent expiry state.",
+    "Time-based logic depends on the Clock; misconfigured or non-injected clocks could cause flaky tests or incorrect expiry behavior around boundaries (e.g., exact expiry instant semantics: expired at or after expiresAt).",
+    "Adding a test application.properties could inadvertently change other test configuration if the existing project already relies on defaults; needs verification that no existing test property is overridden.",
+    "Existing clients may be affected if the 429 or 410 responses are not handled; the response body format for new error cases should match existing error conventions.",
+    "Large expiresInMinutes values could overflow Instant/long arithmetic if not bounded; validation should cap or safely handle very large integers."
+  ]
+}

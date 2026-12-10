@@ -1,0 +1,575 @@
+diff --git a/analysis.json b/analysis.json
+new file mode 100644
+index 0000000..71e15ba
+--- /dev/null
++++ b/analysis.json
+@@ -0,0 +1,46 @@
++{
++  "impacted_files": [
++    "src/main/java/com/example/shortener/model/ShortLink.java",
++    "src/main/java/com/example/shortener/service/LinkService.java",
++    "src/main/java/com/example/shortener/web/Dtos.java",
++    "src/main/java/com/example/shortener/web/LinkController.java",
++    "src/main/java/com/example/shortener/web/GlobalExceptionHandler.java",
++    "src/main/resources/application.properties",
++    "src/test/java/com/example/shortener/LinkControllerIntegrationTest.java",
++    "src/test/java/com/example/shortener/service/LinkServiceTest.java"
++  ],
++  "new_files": [
++    "src/main/java/com/example/shortener/config/ClockConfig.java",
++    "src/main/java/com/example/shortener/config/RateLimitProperties.java",
++    "src/main/java/com/example/shortener/service/RateLimiter.java",
++    "src/main/java/com/example/shortener/service/RateLimitExceededException.java",
++    "src/main/java/com/example/shortener/service/LinkExpiredException.java",
++    "src/test/resources/application.properties",
++    "src/test/java/com/example/shortener/service/RateLimiterTest.java",
++    "src/test/java/com/example/shortener/service/LinkExpiryTest.java"
++  ],
++  "impacted_apis": [
++    "POST /api/links (new optional expiresInMinutes field; new 400 for invalid expiry; new 429 with Retry-After)",
++    "GET /{code} (redirect now returns 410 Gone for expired links)",
++    "GET /api/links/{code}/analytics (unchanged behavior; must remain readable for expired links)"
++  ],
++  "data_flows": [
++    "POST /api/links: request body (longUrl, optional expiresInMinutes) -> LinkController -> rate limiter keyed by request.getRemoteAddr() (reject with 429 before creation) -> LinkService.create validates URL and expiry, computes expiresAt = Clock.instant() + expiresInMinutes -> ShortLink stored via ShortLinkRepository.saveIfAbsent -> LinkResponse returned (includes expiresAt when set)",
++    "GET /{code}: path code -> LinkService.resolveAndRecord -> repository lookup -> if expiresAt is before Clock.instant(), throw LinkExpiredException (no click recorded) -> GlobalExceptionHandler maps to 410 -> otherwise record click and 302 redirect (no rate limiting)",
++    "GET /api/links/{code}/analytics: path code -> LinkService.get (no expiry check) -> ShortLink totals and recent clicks returned unchanged",
++    "Rate limiter state: in-memory map of IP -> fixed-window counter (window start + count) using injected Clock; window and max read from app.ratelimit.* properties"
++  ],
++  "risks": [
++    "In-memory rate limiter state grows with distinct client IPs; needs eviction of stale windows to avoid unbounded memory growth.",
++    "Fixed-window algorithm permits bursts of up to 20 requests across a window boundary; acceptable per clarification but should be documented.",
++    "Per-instance state: rate limits are not shared across multiple replicas, so effective limit scales with instance count.",
++    "Relying on request.getRemoteAddr() behind a reverse proxy means all clients may share one IP and be throttled together; X-Forwarded-For intentionally ignored per clarification.",
++    "Changing ShortLink to hold expiresAt changes constructor signature; existing call sites (LinkService, tests) must be updated or an overloaded constructor kept to avoid breaking existing tests.",
++    "Introducing an injectable Clock changes LinkService constructor; existing LinkServiceTest constructs it with only the repository and must be updated or a secondary constructor retained.",
++    "Adding src/test/resources/application.properties overrides main properties on the test classpath; any other test-only settings must be merged into it to avoid silently dropping config.",
++    "Concurrency: the check-and-increment in the rate limiter must be atomic per IP to prevent races allowing more than 10 requests per window.",
++    "Expired links are kept indefinitely, so repository memory grows unbounded over time (no purge, per clarification).",
++    "Invalid expiresInMinutes (0, negative, non-integer) must be rejected with 400; Jackson type coercion of non-numeric values should be verified against fail-on-unknown-properties behavior and the existing 400 handler for HttpMessageNotReadableException.",
++    "Retry-After value must be computed from the remaining window time using the same Clock so it is consistent and testable."
++  ]
++}
+\ No newline at end of file
+diff --git a/audit.jsonl b/audit.jsonl
+new file mode 100644
+index 0000000..41adb41
+--- /dev/null
++++ b/audit.jsonl
+@@ -0,0 +1,18 @@
++{"agent": "", "cost_usd": 0.0, "decision": "started", "detail": "", "hash": "2b41250e7e7a2bf281d4a6d1f9031f479e32a9311fc7ce3440079cace60441c1", "input_hash": "", "model": "", "node": "requirements", "output_hash": "", "prev_hash": "GENESIS", "run_id": "brownfield", "tokens": 0, "ts": "2026-12-10T00:48:25.653990Z"}
++{"agent": "requirements", "cost_usd": 0.0007259, "decision": "done", "detail": "Agent requirements completed successfully", "hash": "dd29457975da06664466dd049cd594c3d82caca57a9a52c19050a77a2bb17bec", "input_hash": "7213faab2b0e305aa260f6dfbf163a38d92d4befe779876c3ab0bf4859b5bdf3", "model": "claude-haiku-5-5", "node": "requirements", "output_hash": "7ea58f5f60d5d1cc1a049c57278932f563df1bf958dce9ad54377b09f2627521", "prev_hash": "2b41250e7e7a2bf281d4a6d1f9031f479e32a9311fc7ce3440079cace60441c1", "run_id": "brownfield", "tokens": 2255, "ts": "2026-12-10T00:48:32.296208Z"}
++{"agent": "", "cost_usd": 0.0007259, "decision": "passed", "detail": "Agent requirements produced 1 artifact(s)", "hash": "e3fb1cc28d0c9c52a1a3abe3caafc918f924df47023837e5bb2868d530719c1d", "input_hash": "", "model": "", "node": "requirements", "output_hash": "", "prev_hash": "dd29457975da06664466dd049cd594c3d82caca57a9a52c19050a77a2bb17bec", "run_id": "brownfield", "tokens": 2255, "ts": "2026-12-10T00:48:32.296533Z"}
++{"agent": "", "cost_usd": 0.0, "decision": "started", "detail": "", "hash": "14efde36fd02ee541092c511adfb273702f109cfcdab2802966ab92cdd242dd1", "input_hash": "", "model": "", "node": "analysis", "output_hash": "", "prev_hash": "e3fb1cc28d0c9c52a1a3abe3caafc918f924df47023837e5bb2868d530719c1d", "run_id": "brownfield", "tokens": 0, "ts": "2026-12-10T00:48:32.298272Z"}
++{"agent": "analysis", "cost_usd": 0.0018067, "decision": "done", "detail": "Agent analysis completed successfully", "hash": "0cbcd266b8cbd8ede56c5374173e6d81756ca0c97f4f19465d1c884c72bf1efb", "input_hash": "d552c3d681c3b743a8780c7529d399903fe25476d104d57d5ce4b186146d7cd6", "model": "claude-haiku-5-5", "node": "analysis", "output_hash": "c7b93178b37436aba59ff81ecd0e27a0c801e8de122b7362465aaae1158c3870", "prev_hash": "14efde36fd02ee541092c511adfb273702f109cfcdab2802966ab92cdd242dd1", "run_id": "brownfield", "tokens": 12139, "ts": "2026-12-10T00:48:38.853481Z"}
++{"agent": "", "cost_usd": 0.0018067, "decision": "passed", "detail": "Agent analysis produced 1 artifact(s)", "hash": "9ef89325632a2c25999ed4407c2cd0eb03309d4bd2d7fda2800a1f12b009cada", "input_hash": "", "model": "", "node": "analysis", "output_hash": "", "prev_hash": "0cbcd266b8cbd8ede56c5374173e6d81756ca0c97f4f19465d1c884c72bf1efb", "run_id": "brownfield", "tokens": 12139, "ts": "2026-12-10T00:48:38.854759Z"}
++{"agent": "", "cost_usd": 0.0, "decision": "started", "detail": "", "hash": "a8870dbdb822ac0dd270454668809118b6e80857a7990b3365bfbea7b152f651", "input_hash": "", "model": "", "node": "design", "output_hash": "", "prev_hash": "9ef89325632a2c25999ed4407c2cd0eb03309d4bd2d7fda2800a1f12b009cada", "run_id": "brownfield", "tokens": 0, "ts": "2026-12-10T00:48:38.856753Z"}
++{"agent": "design", "cost_usd": 0.0019221000000000002, "decision": "done", "detail": "Agent design completed successfully", "hash": "7f34fe7113d1f033fdab6365003f6f5f1ee9117db0c802664bc2e0649c75cb45", "input_hash": "ea81d8b4ffcf30a12f75c9a575c616ec1393588c93c9c546d5215bc8ae799fc1", "model": "claude-haiku-5-5", "node": "design", "output_hash": "e537f5e7edc8acad65651621bcc29204f04d9ca62f453b8b8c81273fb016b7c2", "prev_hash": "a8870dbdb822ac0dd270454668809118b6e80857a7990b3365bfbea7b152f651", "run_id": "brownfield", "tokens": 6501, "ts": "2026-12-10T00:48:50.755721Z"}
++{"agent": "", "cost_usd": 0.0019221000000000002, "decision": "passed", "detail": "Agent design produced 3 artifact(s)", "hash": "9069b5092a204afe54af751e864b6b837c4fca3366a594c419e304238217db1b", "input_hash": "", "model": "", "node": "design", "output_hash": "", "prev_hash": "7f34fe7113d1f033fdab6365003f6f5f1ee9117db0c802664bc2e0649c75cb45", "run_id": "brownfield", "tokens": 6501, "ts": "2026-12-10T00:48:50.756194Z"}
++{"agent": "", "cost_usd": 0.0, "decision": "started", "detail": "", "hash": "ebb7841bcf89e607d9493ed3cd4dfb65d65344925e771067bb33de146e3503b4", "input_hash": "", "model": "", "node": "implement", "output_hash": "", "prev_hash": "9069b5092a204afe54af751e864b6b837c4fca3366a594c419e304238217db1b", "run_id": "brownfield", "tokens": 0, "ts": "2026-12-10T00:48:50.757602Z"}
++{"agent": "", "cost_usd": 0.0, "decision": "rollback", "detail": "Handler exception: Test check failed: Tests failed:\n[ERROR] Tests run: 32, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.394 s <<< FAILURE! -- in com.example.shortener.LinkControllerIntegrationTest\n[ERROR] com.example.shortener.LinkControllerIntegrationTest.unknownPropertyReturns400 -- Time elapsed: 0.004 s <<< FAILURE!\njava.lang.AssertionError: Status expected:<400> but was:<201>\n\tat org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)\n\tat org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)\n[ERROR] Failures: \n[ERROR] Tests run: 54, Failures: 1, Errors: 0, Skipped: 0", "hash": "2ec4778b5ea3f36b3cffdc4ef5a90f4fde95de2dd759c281cf7c514e7f22ec14", "input_hash": "", "model": "", "node": "implement", "output_hash": "", "prev_hash": "ebb7841bcf89e607d9493ed3cd4dfb65d65344925e771067bb33de146e3503b4", "run_id": "brownfield", "tokens": 0, "ts": "2026-12-10T00:49:24.072140Z"}
++{"agent": "", "cost_usd": 0.08248799999999999, "decision": "retry", "detail": "Handler exception (attempt 1/4): Test check failed: Tests failed:\n[ERROR] Tests run: 32, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.394 s <<< FAILURE! -- in com.example.shortener.LinkControllerIntegrationTest\n[ERROR] com.example.shortener.LinkControllerIntegrationTest.unknownPropertyReturns400 -- Time elapsed: 0.004 s <<< FAILURE!\njava.lang.AssertionError: Status expected:<400> but was:<201>\n\tat org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)\n\tat org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)\n[ERROR] Failures: \n[ERROR] Tests run: 54, Failures: 1, Errors: 0, Skipped: 0", "hash": "ffd6f2764a9c29b081a73a5066240c5a71ec8977ce5e9b307c0cc5be7767f48e", "input_hash": "", "model": "", "node": "implement", "output_hash": "", "prev_hash": "2ec4778b5ea3f36b3cffdc4ef5a90f4fde95de2dd759c281cf7c514e7f22ec14", "run_id": "brownfield", "tokens": 16124, "ts": "2026-12-10T00:49:24.072613Z"}
++{"agent": "", "cost_usd": 0.0, "decision": "rollback", "detail": "Handler exception: Test check failed: Tests failed:\n[ERROR] Tests run: 32, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.525 s <<< FAILURE! -- in com.example.shortener.LinkControllerIntegrationTest\n[ERROR] com.example.shortener.LinkControllerIntegrationTest.unknownPropertyReturns400 -- Time elapsed: 0.005 s <<< FAILURE!\njava.lang.AssertionError: Status expected:<400> but was:<201>\n\tat org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)\n\tat org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)\n[ERROR] Failures: \n[ERROR] Tests run: 54, Failures: 1, Errors: 0, Skipped: 0", "hash": "8b396e5dfb5995019d66f692e355fec358cb7ec63e498d4ee7132451e1606593", "input_hash": "", "model": "", "node": "implement", "output_hash": "", "prev_hash": "ffd6f2764a9c29b081a73a5066240c5a71ec8977ce5e9b307c0cc5be7767f48e", "run_id": "brownfield", "tokens": 0, "ts": "2026-12-10T00:49:56.944223Z"}
++{"agent": "", "cost_usd": 0.082638, "decision": "retry", "detail": "Handler exception (attempt 2/4): Test check failed: Tests failed:\n[ERROR] Tests run: 32, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.525 s <<< FAILURE! -- in com.example.shortener.LinkControllerIntegrationTest\n[ERROR] com.example.shortener.LinkControllerIntegrationTest.unknownPropertyReturns400 -- Time elapsed: 0.005 s <<< FAILURE!\njava.lang.AssertionError: Status expected:<400> but was:<201>\n\tat org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)\n\tat org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)\n[ERROR] Failures: \n[ERROR] Tests run: 54, Failures: 1, Errors: 0, Skipped: 0", "hash": "1c9cdd6bdb810cf699316fd1e37e7d37fd454f4bfb2df70e11013f845509f12d", "input_hash": "", "model": "", "node": "implement", "output_hash": "", "prev_hash": "8b396e5dfb5995019d66f692e355fec358cb7ec63e498d4ee7132451e1606593", "run_id": "brownfield", "tokens": 16139, "ts": "2026-12-10T00:49:56.944620Z"}
++{"agent": "", "cost_usd": 0.0, "decision": "rollback", "detail": "Handler exception: Test check failed: Tests failed:\n[ERROR] Tests run: 32, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.399 s <<< FAILURE! -- in com.example.shortener.LinkControllerIntegrationTest\n[ERROR] com.example.shortener.LinkControllerIntegrationTest.unknownPropertyReturns400 -- Time elapsed: 0.005 s <<< FAILURE!\njava.lang.AssertionError: Status expected:<400> but was:<201>\n\tat org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)\n\tat org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)\n[ERROR] Failures: \n[ERROR] Tests run: 54, Failures: 1, Errors: 0, Skipped: 0", "hash": "1e3364d3118061ce64bf13e249f209fefe2638d2054a5ea8c0b73f2487bfb44a", "input_hash": "", "model": "", "node": "implement", "output_hash": "", "prev_hash": "1c9cdd6bdb810cf699316fd1e37e7d37fd454f4bfb2df70e11013f845509f12d", "run_id": "brownfield", "tokens": 0, "ts": "2026-12-10T00:50:29.521383Z"}
++{"agent": "", "cost_usd": 0.08237799999999999, "decision": "retry", "detail": "Handler exception (attempt 3/4): Test check failed: Tests failed:\n[ERROR] Tests run: 32, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.399 s <<< FAILURE! -- in com.example.shortener.LinkControllerIntegrationTest\n[ERROR] com.example.shortener.LinkControllerIntegrationTest.unknownPropertyReturns400 -- Time elapsed: 0.005 s <<< FAILURE!\njava.lang.AssertionError: Status expected:<400> but was:<201>\n\tat org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)\n\tat org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)\n[ERROR] Failures: \n[ERROR] Tests run: 54, Failures: 1, Errors: 0, Skipped: 0", "hash": "09de4b1abc7d01a166fd31e6305d91ea4f02342f48414a05fda19d37acf825c2", "input_hash": "", "model": "", "node": "implement", "output_hash": "", "prev_hash": "1e3364d3118061ce64bf13e249f209fefe2638d2054a5ea8c0b73f2487bfb44a", "run_id": "brownfield", "tokens": 16113, "ts": "2026-12-10T00:50:29.521690Z"}
++{"agent": "", "cost_usd": 0.0, "decision": "rollback", "detail": "Handler exception: Test check failed: Tests failed:\n[ERROR] Tests run: 32, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.515 s <<< FAILURE! -- in com.example.shortener.LinkControllerIntegrationTest\n[ERROR] com.example.shortener.LinkControllerIntegrationTest.unknownPropertyReturns400 -- Time elapsed: 0.004 s <<< FAILURE!\njava.lang.AssertionError: Status expected:<400> but was:<201>\n\tat org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)\n\tat org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)\n[ERROR] Failures: \n[ERROR] Tests run: 54, Failures: 1, Errors: 0, Skipped: 0", "hash": "df2c971ef6ccd7198d1ecea4c48c82f3f8f560f6ebdd7cb5f181107845de3259", "input_hash": "", "model": "", "node": "implement", "output_hash": "", "prev_hash": "09de4b1abc7d01a166fd31e6305d91ea4f02342f48414a05fda19d37acf825c2", "run_id": "brownfield", "tokens": 0, "ts": "2026-12-10T00:51:01.976062Z"}
++{"agent": "", "cost_usd": 0.081848, "decision": "retry", "detail": "Handler exception (attempt 4/4): Test check failed: Tests failed:\n[ERROR] Tests run: 32, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 1.515 s <<< FAILURE! -- in com.example.shortener.LinkControllerIntegrationTest\n[ERROR] com.example.shortener.LinkControllerIntegrationTest.unknownPropertyReturns400 -- Time elapsed: 0.004 s <<< FAILURE!\njava.lang.AssertionError: Status expected:<400> but was:<201>\n\tat org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:59)\n\tat org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:122)\n[ERROR] Failures: \n[ERROR] Tests run: 54, Failures: 1, Errors: 0, Skipped: 0", "hash": "3522168a7efc905a2f1e52b0ef5e83283c95f36ee7748ac001daaab8030612cc", "input_hash": "", "model": "", "node": "implement", "output_hash": "", "prev_hash": "df2c971ef6ccd7198d1ecea4c48c82f3f8f560f6ebdd7cb5f181107845de3259", "run_id": "brownfield", "tokens": 16060, "ts": "2026-12-10T00:51:01.976488Z"}
+diff --git a/design.json b/design.json
+new file mode 100644
+index 0000000..4500806
+--- /dev/null
++++ b/design.json
+@@ -0,0 +1,109 @@
++{
++  "tasks": [
++    {
++      "id": "task-1",
++      "title": "Add Clock bean configuration (ClockConfig) defaulting to Clock.systemUTC()",
++      "depends_on": []
++    },
++    {
++      "id": "task-2",
++      "title": "Add RateLimitProperties configuration class bound to app.ratelimit.* with defaults 10 and 60, and register in main application.properties",
++      "depends_on": []
++    },
++    {
++      "id": "task-3",
++      "title": "Create src/test/resources/application.properties with app.ratelimit.max-requests=1000 and merge any existing test-only settings",
++      "depends_on": []
++    },
++    {
++      "id": "task-4",
++      "title": "Extend ShortLink with nullable expiresAt field, accessor, isExpired(Instant now) method, and retain the original constructor via an overload",
++      "depends_on": []
++    },
++    {
++      "id": "task-5",
++      "title": "Create LinkExpiredException and map it to HTTP 410 with ErrorResponse body in GlobalExceptionHandler",
++      "depends_on": [
++        "task-4"
++      ]
++    },
++    {
++      "id": "task-6",
++      "title": "Update LinkService to take Clock (keep a backward-compatible constructor for existing tests), validate expiresInMinutes (positive, bounded, overflow-safe), compute expiresAt, and reject expired links in resolveAndRecord without recording clicks",
++      "depends_on": [
++        "task-1",
++        "task-4",
++        "task-5"
++      ]
++    },
++    {
++      "id": "task-7",
++      "title": "Add optional expiresInMinutes field to CreateLinkRequest and expiresAt to LinkResponse in Dtos; verify Jackson rejects non-integer and non-numeric values with 400",
++      "depends_on": [
++        "task-6"
++      ]
++    },
++    {
++      "id": "task-8",
++      "title": "Implement thread-safe fixed-window RateLimiter service using ConcurrentHashMap.compute, injected Clock and RateLimitProperties, returning remaining retry seconds when rejected, with stale-window eviction",
++      "depends_on": [
++        "task-1",
++        "task-2"
++      ]
++    },
++    {
++      "id": "task-9",
++      "title": "Create RateLimitExceededException carrying retryAfterSeconds and map it to HTTP 429 with Retry-After header and ErrorResponse body in GlobalExceptionHandler",
++      "depends_on": [
++        "task-8"
++      ]
++    },
++    {
++      "id": "task-10",
++      "title": "Integrate RateLimiter into LinkController.createLink keyed by request.getRemoteAddr(), invoked before LinkService.create so rejected requests create no link; leave redirect and analytics endpoints unlimited",
++      "depends_on": [
++        "task-7",
++        "task-9"
++      ]
++    },
++    {
++      "id": "task-11",
++      "title": "Add unit tests for LinkService expiry behavior (expiry boundary at expiresAt, no click recorded on expired redirect, analytics readable, invalid expiresInMinutes rejected)",
++      "depends_on": [
++        "task-6",
++        "task-7"
++      ]
++    },
++    {
++      "id": "task-12",
++      "title": "Add RateLimiterTest covering limit of 10 per window, reset after window, per-IP isolation, Retry-After computation, and concurrent access correctness",
++      "depends_on": [
++        "task-8"
++      ]
++    },
++    {
++      "id": "task-13",
++      "title": "Add integration tests for POST 400 on invalid expiry, 429 with Retry-After after 11th POST, 410 on expired redirect, redirects unlimited, and existing tests still passing",
++      "depends_on": [
++        "task-10",
++        "task-5",
++        "task-3"
++      ]
++    },
++    {
++      "id": "task-14",
++      "title": "Update existing LinkServiceTest and LinkControllerIntegrationTest only where constructor signatures require it; confirm no behavioral changes to existing assertions",
++      "depends_on": [
++        "task-6",
++        "task-10"
++      ]
++    },
++    {
++      "id": "task-15",
++      "title": "Document fixed-window burst behavior, per-instance limit scope, getRemoteAddr deployment caveat, and expiry semantics in README",
++      "depends_on": [
++        "task-13"
++      ]
++    }
++  ]
++}
+\ No newline at end of file
+diff --git a/design/data-model.md b/design/data-model.md
+new file mode 100644
+index 0000000..b664676
+--- /dev/null
++++ b/design/data-model.md
+@@ -0,0 +1,33 @@
++# Data Model
++
++## ShortLink (entity, in-memory store)
++| Field | Type | Nullable | Notes |
++|---|---|---|---|
++| code | String | no | Primary key, unique short code |
++| longUrl | String | no | Validated absolute URL |
++| createdAt | Instant | no | Set from injected Clock at creation |
++| expiresAt | Instant | yes | createdAt + expiresInMinutes; null means never expires |
++| totalClicks | long | no | Incremented on successful redirect only |
++| recentClicks | list | no | Existing click records, unchanged |
++
++Expiry rule: a link is expired when `clock.instant()` is at or after `expiresAt`. Expired links remain in the repository.
++
++Constructor compatibility: retain the existing ShortLink constructor (no expiry) and add an overload accepting `expiresAt`.
++
++## RateLimit state (in-memory, service-scoped)
++| Field | Type | Notes |
++|---|---|---|
++| key | String | Client IP from request.getRemoteAddr() |
++| windowStart | Instant | Start of the current fixed window |
++| count | int | Requests recorded in the current window |
++
++Stored in a ConcurrentHashMap<String, Window>. Updates are atomic per key (compute). Stale windows (windowStart + windowLength <= now) are evicted opportunistically on access and by periodic sweep.
++
++## RateLimitProperties (configuration)
++- `app.ratelimit.max-requests` (int, default 10)
++- `app.ratelimit.window-seconds` (long, default 60)
++
++## Errors
++- LinkExpiredException -> HTTP 410, body `ErrorResponse`.
++- RateLimitExceededException (carries retryAfterSeconds) -> HTTP 429 with `Retry-After` header, body `ErrorResponse`.
++- Invalid expiresInMinutes -> HTTP 400, body `ErrorResponse`.
+\ No newline at end of file
+diff --git a/design/openapi.yaml b/design/openapi.yaml
+new file mode 100644
+index 0000000..aa874f6
+--- /dev/null
++++ b/design/openapi.yaml
+@@ -0,0 +1,134 @@
++openapi: 3.1.0
++info:
++ title: URL Shortener API
++ version: 1.1.0
++ description: URL shortener with optional link expiry and per-IP rate limiting of link creation.
++paths:
++ /api/links:
++ post:
++ summary: Create a short link
++ operationId: createLink
++ requestBody:
++ required: true
++ content:
++ application/json:
++ schema:
++ $ref: '#/components/schemas/CreateLinkRequest'
++ responses:
++ '201':
++ description: Link created
++ content:
++ application/json:
++ schema:
++ $ref: '#/components/schemas/LinkResponse'
++ '400':
++ description: Invalid input (malformed URL or invalid expiresInMinutes)
++ content:
++ application/json:
++ schema:
++ $ref: '#/components/schemas/ErrorResponse'
++ '429':
++ description: Rate limit exceeded (more than max-requests POSTs per fixed window from this client IP)
++ headers:
++ Retry-After:
++ description: Seconds until the current rate limit window resets
++ schema:
++ type: integer
++ minimum: 1
++ content:
++ application/json:
++ schema:
++ $ref: '#/components/schemas/ErrorResponse'
++ /{code}:
++ get:
++ summary: Redirect to the original URL and record a click
++ operationId: redirectLink
++ parameters:
++ - $ref: '#/components/parameters/Code'
++ responses:
++ '302':
++ description: Redirect to the long URL
++ headers:
++ Location:
++ schema:
++ type: string
++ format: uri
++ '404':
++ description: Unknown code
++ content:
++ application/json:
++ schema:
++ $ref: '#/components/schemas/ErrorResponse'
++ '410':
++ description: Link has expired; no click is recorded
++ content:
++ application/json:
++ schema:
++ $ref: '#/components/schemas/ErrorResponse'
++ /api/links/{code}/analytics:
++ get:
++ summary: Read link statistics (readable for expired links)
++ operationId: getLinkAnalytics
++ parameters:
++ - $ref: '#/components/parameters/Code'
++ responses:
++ '200':
++ description: Link statistics
++ content:
++ application/json:
++ schema:
++ $ref: '#/components/schemas/LinkResponse'
++ '404':
++ description: Unknown code
++ content:
++ application/json:
++ schema:
++ $ref: '#/components/schemas/ErrorResponse'
++components:
++ parameters:
++ Code:
++ name: code
++ in: path
++ required: true
++ schema:
++ type: string
++ schemas:
++ CreateLinkRequest:
++ type: object
++ required: [longUrl]
++ additionalProperties: false
++ properties:
++ longUrl:
++ type: string
++ format: uri
++ expiresInMinutes:
++ type: integer
++ minimum: 1
++ maximum: 525600000
++ description: Optional lifetime in minutes from creation. Omitted means the link never expires.
++ LinkResponse:
++ type: object
++ required: [code, longUrl, createdAt, totalClicks]
++ properties:
++ code:
++ type: string
++ longUrl:
++ type: string
++ createdAt:
++ type: string
++ format: date-time
++ expiresAt:
++ type: string
++ format: date-time
++ description: Present only when the link has an expiry.
++ totalClicks:
++ type: integer
++ minimum: 0
++ ErrorResponse:
++ type: object
++ required: [error]
++ properties:
++ error:
++ type: string
++ message:
++ type: string
+\ No newline at end of file
+diff --git a/requirements.json b/requirements.json
+new file mode 100644
+index 0000000..2c15c3f
+--- /dev/null
++++ b/requirements.json
+@@ -0,0 +1,28 @@
++{
++  "problem": "Enhance the existing URL shortener service (without rewriting it) to support (1) optional link expiry via an `expiresInMinutes` positive-integer field on POST /api/links, where redirects to expired links return 410 Gone while their stats remain readable, and (2) per-IP rate limiting of POST /api/links to at most 10 requests per fixed one-minute window, returning 429 with a Retry-After header when exceeded, while redirects remain unlimited. Existing endpoints and existing tests must continue to pass unchanged in behavior.",
++  "assumptions": [
++    "Links created without `expiresInMinutes` never expire (confirmed by clarification).",
++    "Expiry is computed at creation time as creation instant plus expiresInMinutes, using an injectable java.time.Clock.",
++    "Expired links are retained in storage; only the redirect endpoint is affected, and GET stats for expired links return normally (confirmed).",
++    "Rate limiting uses a fixed one-minute window per client IP, stored in memory, with no external dependencies (confirmed).",
++    "Client IP is obtained solely from request.getRemoteAddr(); X-Forwarded-For is ignored (confirmed).",
++    "The rate limit max requests and window length are configurable via app.ratelimit.max-requests (default 10) and app.ratelimit.window-seconds (default 60).",
++    "src/test/resources/application.properties will be added with app.ratelimit.max-requests=1000 so existing tests are unaffected (confirmed).",
++    "Rate limiting applies only to POST /api/links; it does not apply to redirects or stats reads.",
++    "Requests exceeding the limit are rejected before link creation logic runs, so they do not create links.",
++    "Invalid `expiresInMinutes` values (zero, negative, non-integer, or non-numeric) are rejected with a 400 Bad Request, consistent with existing validation behavior for invalid input.",
++    "No new libraries or dependencies are introduced (confirmed)."
++  ],
++  "open_questions": [],
++  "risks": [
++    "In-memory rate limit state is per-instance; in a multi-instance deployment limits are not shared across nodes, effectively multiplying the allowed rate. Acceptable only if single-instance is the deployment model.",
++    "In-memory rate limit map may grow unbounded with many distinct IPs unless stale window entries are evicted; a memory-growth risk under IP churn or abuse.",
++    "Fixed-window algorithm permits bursts of up to 20 requests across a window boundary (10 at the end of one window, 10 at the start of the next).",
++    "Using request.getRemoteAddr() behind a reverse proxy or load balancer will cause all clients to share one IP, causing legitimate users to be rate-limited collectively; this is a deployment configuration risk.",
++    "Concurrency: rate limit counters and link creation/expiry checks must be thread-safe to avoid races allowing extra requests through or inconsistent expiry state.",
++    "Time-based logic depends on the Clock; misconfigured or non-injected clocks could cause flaky tests or incorrect expiry behavior around boundaries (e.g., exact expiry instant semantics: expired at or after expiresAt).",
++    "Adding a test application.properties could inadvertently change other test configuration if the existing project already relies on defaults; needs verification that no existing test property is overridden.",
++    "Existing clients may be affected if the 429 or 410 responses are not handled; the response body format for new error cases should match existing error conventions.",
++    "Large expiresInMinutes values could overflow Instant/long arithmetic if not bounded; validation should cap or safely handle very large integers."
++  ]
++}
+\ No newline at end of file
+diff --git a/state.json b/state.json
+new file mode 100644
+index 0000000..a7a0ad7
+--- /dev/null
++++ b/state.json
+@@ -0,0 +1,159 @@
++{
++  "run_id": "brownfield",
++  "nodes": {
++    "requirements": {
++      "status": "DONE",
++      "attempts": 0,
++      "inputs": {}
++    },
++    "analysis": {
++      "status": "DONE",
++      "attempts": 0,
++      "inputs": {
++        "requirements.json": "b8f853011a1d3c963f98154fadea16b848437be946f9fde24679c3521352aa12"
++      }
++    },
++    "design": {
++      "status": "DONE",
++      "attempts": 0,
++      "inputs": {
++        "analysis.json": "86f06dff76b9bf10e8f48546843218e2291ff42a9607d7aef8ebc8b1e27f71ba"
++      }
++    },
++    "implement": {
++      "status": "RUNNING",
++      "attempts": 4,
++      "inputs": {}
++    },
++    "test_plan": {
++      "status": "DONE",
++      "attempts": 0,
++      "inputs": {
++        "design/openapi.yaml": "382ca10b8e5847e527abf3cb49f43b203d582761a5a3ffd7bec8f084f5ce0d0c",
++        "design/data-model.md": "a3bb259414431b74cc66d32a99508bff955b8a63858ad7cdbde12f79e577ba09",
++        "design.json": "7cf2e41e45f95ac18b0728f2012af69c1b83b34e6b735cd58e38e4141152d409"
++      }
++    },
++    "docs": {
++      "status": "DONE",
++      "attempts": 0,
++      "inputs": {
++        "design/openapi.yaml": "382ca10b8e5847e527abf3cb49f43b203d582761a5a3ffd7bec8f084f5ce0d0c",
++        "design/data-model.md": "a3bb259414431b74cc66d32a99508bff955b8a63858ad7cdbde12f79e577ba09",
++        "design.json": "7cf2e41e45f95ac18b0728f2012af69c1b83b34e6b735cd58e38e4141152d409"
++      }
++    },
++    "tests": {
++      "status": "PENDING",
++      "attempts": 0,
++      "inputs": {}
++    },
++    "security": {
++      "status": "PENDING",
++      "attempts": 0,
++      "inputs": {}
++    },
++    "release": {
++      "status": "PENDING",
++      "attempts": 0,
++      "inputs": {}
++    }
++  },
++  "artifacts": {
++    "requirements.json": {
++      "path": "requirements.json",
++      "sha256": "b8f853011a1d3c963f98154fadea16b848437be946f9fde24679c3521352aa12",
++      "produced_by": "requirements"
++    },
++    "analysis.json": {
++      "path": "analysis.json",
++      "sha256": "86f06dff76b9bf10e8f48546843218e2291ff42a9607d7aef8ebc8b1e27f71ba",
++      "produced_by": "analysis"
++    },
++    "design/openapi.yaml": {
++      "path": "design/openapi.yaml",
++      "sha256": "382ca10b8e5847e527abf3cb49f43b203d582761a5a3ffd7bec8f084f5ce0d0c",
++      "produced_by": "design"
++    },
++    "design/data-model.md": {
++      "path": "design/data-model.md",
++      "sha256": "a3bb259414431b74cc66d32a99508bff955b8a63858ad7cdbde12f79e577ba09",
++      "produced_by": "design"
++    },
++    "design.json": {
++      "path": "design.json",
++      "sha256": "7cf2e41e45f95ac18b0728f2012af69c1b83b34e6b735cd58e38e4141152d409",
++      "produced_by": "design"
++    },
++    "docs/API.md": {
++      "path": "docs/API.md",
++      "sha256": "260a2307dad0f7719febc4361030490ada7d84f540b93e43fb47a2e67ae25d1f",
++      "produced_by": "docs"
++    },
++    "docs/README.md": {
++      "path": "docs/README.md",
++      "sha256": "a90f7fa8b4f8b84298864db66090155ed205556b96aec6258e390c34f96a3c42",
++      "produced_by": "docs"
++    },
++    "test-plan.md": {
++      "path": "test-plan.md",
++      "sha256": "4d9eadba264879f68a416373a848d075558bacafd7eadeaa58b53978f4abaec7",
++      "produced_by": "test_plan"
++    }
++  },
++  "lineage": [
++    {
++      "node": "requirements",
++      "produced": [
++        "requirements.json"
++      ],
++      "consumed": {}
++    },
++    {
++      "node": "analysis",
++      "produced": [
++        "analysis.json"
++      ],
++      "consumed": {
++        "requirements.json": "b8f853011a1d3c963f98154fadea16b848437be946f9fde24679c3521352aa12"
++      }
++    },
++    {
++      "node": "design",
++      "produced": [
++        "design/openapi.yaml",
++        "design/data-model.md",
++        "design.json"
++      ],
++      "consumed": {
++        "analysis.json": "86f06dff76b9bf10e8f48546843218e2291ff42a9607d7aef8ebc8b1e27f71ba"
++      }
++    },
++    {
++      "node": "docs",
++      "produced": [
++        "docs/API.md",
++        "docs/README.md"
++      ],
++      "consumed": {
++        "design/openapi.yaml": "382ca10b8e5847e527abf3cb49f43b203d582761a5a3ffd7bec8f084f5ce0d0c",
++        "design/data-model.md": "a3bb259414431b74cc66d32a99508bff955b8a63858ad7cdbde12f79e577ba09",
++        "design.json": "7cf2e41e45f95ac18b0728f2012af69c1b83b34e6b735cd58e38e4141152d409"
++      }
++    },
++    {
++      "node": "test_plan",
++      "produced": [
++        "test-plan.md"
++      ],
++      "consumed": {
++        "design/openapi.yaml": "382ca10b8e5847e527abf3cb49f43b203d582761a5a3ffd7bec8f084f5ce0d0c",
++        "design/data-model.md": "a3bb259414431b74cc66d32a99508bff955b8a63858ad7cdbde12f79e577ba09",
++        "design.json": "7cf2e41e45f95ac18b0728f2012af69c1b83b34e6b735cd58e38e4141152d409"
++      }
++    }
++  ],
++  "cost_usd": 0.33781819999999996,
++  "safe_stop": null,
++  "paused": null
++}
+\ No newline at end of file
