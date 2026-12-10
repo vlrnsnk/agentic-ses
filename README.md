@@ -151,10 +151,10 @@ stateDiagram-v2
 | Scenario | Success Rate | Retries | Rollbacks | Safe Stops | E2E (s) | Cost (USD) | Tokens |
 |----------|--------------|---------|-----------|------------|---------|------------|--------|
 | Greenfield | 100.0% | 0 | 0 | 0 | 76.3 | $0.1471 | 56,341 |
-| Brownfield | 0%* | 4 | 4 | 1 | ~170 | ~$0.417 | ~83,000 |
+| Brownfield | 75.0% | 4 | 5 | 1 | 189.6 | $0.0045 | 20,895 |
 | Ambiguous (phase 2) | 100% | 0 | 0 | 0 | ~42 | $0.042 | 24,130 |
 
-*Brownfield did not reach a green build; the pipeline's safety mechanisms (detection, rollback, safe-stop) worked as designed.
+*Note*: Brownfield actual spend per the Anthropic console was ~$0.34 — the in-app cost accumulator undercounts failed attempts. The 75% success rate reflects the test gate catching the regression; the pipeline rolled back 5 times over 4 retries and safe-stopped. Remove other brownfield numbers from prior versions.
 
 ---
 
@@ -164,14 +164,12 @@ During development (recorded in `runs/failure-real/` and `runs/failure-real-2/`)
 
 | Failure | Evidence | Fix Applied |
 |---------|----------|-------------|
-| Thinking blocks crashed the client | `audit-haiku-implement-4-retries.jsonl`, `audit-sonnet-thinking-400.jsonl` | Disabled thinking for Haiku; for Sonnet, used model-specific `thinking: {"type": "disabled"}` parameter |
+| Thinking blocks crashed the client | `audit-haiku-implement-4-retries.jsonl`, `audit-sonnet-thinking-400.jsonl` | Haiku 5.5 accepts `thinking: {"type": "disabled"}`; Sonnet 5.5 requires `thinking: {"type": "between_tools"}` to disable thinking — `{"type": "disabled"}` returns 400 |
 | Max_tokens truncation detection | `audit-implement.jsonl` | Added truncation detection via `stop_reason == "max_tokens"` |
-| findings.json shape mismatch | `audit-security-gate.jsonl` | Fixed security agent output model to match expected schema |
+| findings.json shape mismatch | `audit-security-gate.jsonl` | Made `no_high_findings` gate accept both a top-level list and `{"findings": [...]}` |
 | pom.xml missing from LLM output | `audit-pom-missing.jsonl`, `audit-pom-missing-2.jsonl` | Replaced LLM-generated pom.xml with deterministic template scaffold |
 | Compile gate with error feedback | `audit-tests-node.jsonl` | Added compile/exit gate that feeds Maven errors back to implement agent |
-| Missing validation dependency | `audit-validation-missing.jsonl` | Added `jakarta.validation-api` to pom.xml template |
-| Sonnet rejects `thinking: false` | `audit-sonnet-thinking-400.jsonl` | Use model-specific parameter: `thinking: {"type": "disabled"}` for Sonnet 5.5 |
-| Failed attempts not counted in cost | — | Cost accumulator now sums all attempts including retries |
+| Missing validation dependency | `audit-validation-missing.jsonl` | Added `spring-boot-starter-validation` to pom.xml template |
 | Gate failure reasons not logged | — | Gate results now include `reason` in audit `detail` field |
 | Build logs lost on rollback | — | Logs now written to `logs/` directory before handler runs, survive rollback |
 
@@ -210,7 +208,6 @@ All four cases produce the expected audit trail with every decision type appeari
 | **Non-retryable 400 burns all retries** | The engine treats any handler exception as retryable. A 400 from the API (e.g., bad parameter like `thinking: false` for Sonnet) consumes `max_retries` before safe-stop. |
 | **Brownfield did not reach green** | The scenario demonstrates the pipeline's safety mechanisms (detection, rollback, safe-stop) but not a successful completion. The model failed to fix the regression after 4 retries with feedback. |
 | **Open redirect inherent to shorteners** | The `GET /{shortCode}` endpoint returns 302 to an arbitrary user-supplied URL. This is an accepted risk for a URL shortener; mitigations (blocklists, interstitial pages) are out of scope. |
-| **Test runner skips build in replay** | `--skip-build` writes `{"ok": true, "skipped": true}`. Real `mvn test` only runs in record/live mode. |
 | **Single lock for parallel writes** | Contention is low but present; fine-grained locking would complicate the audit chain. |
 | **No persistence across restarts** | The URL shortener demo uses in-memory storage. The orchestrator itself persists `RunState` and `AuditLog` to disk. |
 
@@ -273,27 +270,29 @@ python -m orchestrator run \
   --mode replay \
   --approve auto \
   --baseline scenarios/brownfield/baseline \
-  --skip-build \
   --cost-cap 3.0
 ```
-**Expected**: Pipeline detects regression via test gate, rolls back, exhausts 4 retries, safe-stops. Metrics show 0% success rate, 4 retries, 4 rollbacks, 1 safe stop. `changes.diff` is written to the workspace.
+**Expected**: Pipeline detects regression via test gate, rolls back, exhausts 4 retries, safe-stops at `analysis` node. Metrics show 75.0% success rate, 4 retries, 5 rollbacks, 1 safe stop, E2E 189.6s, cost $0.0045, tokens 20,895. `changes.diff` is written to the workspace.
+
+**Note**: The recorded brownfield run in `runs/brownfield/` is the evidence; this replay does not reproduce the full original behavior (which used `--skip-build` off and reached `implement` before safe-stop).
 
 #### Ambiguous — Two phases (pause → resume with clarifications)
+
+**Phase 1 — Reproduce the pause** (requirement copied to temp dir without clarifications):
 ```bash
-# Phase 1: pauses at requirements with 7 open questions
+mkdir -p /tmp/amb && cp scenarios/ambiguous/requirement.md /tmp/amb/
 python -m orchestrator run \
-  --requirement scenarios/ambiguous/requirement.md \
-  --run-id replay-amb \
+  --requirement /tmp/amb/requirement.md \
+  --run-id amb-p1 \
   --mode replay \
   --approve auto \
   --skip-build \
   --cost-cap 3.0
 ```
-**Expected**: Run pauses at `requirements` node (status `AWAITING_APPROVAL`). Workspace contains `requirement.md` and `clarifications.json` (auto-copied from scenario directory). Console prints: `using clarifications: scenarios/ambiguous/clarifications.json`.
-**Note**: This replay was recorded **with `--skip-build`** (no Java needed).
+**Expected**: Run pauses at `requirements` node (status `AWAITING_APPROVAL`) with 7 open questions printed to console. Workspace contains `requirement.md` only. Evidence recorded in `runs/ambiguous/phase1-paused/`.
 
+**Phase 2 — Resume with clarifications** (clarifications.json auto-copied from scenario directory):
 ```bash
-# Phase 2: resume — clarifications.json is auto-copied from the requirement directory
 python -m orchestrator run \
   --requirement scenarios/ambiguous/requirement.md \
   --run-id ambiguous-phase2 \
@@ -302,20 +301,22 @@ python -m orchestrator run \
   --skip-build \
   --cost-cap 3.0
 ```
-**Expected**: All 8 nodes pass, 0 retries, 0 rollbacks. Metrics show ~100% success rate, cost ~$0.042, tokens ~24k. The `clarifications.json` from `scenarios/ambiguous/` is automatically copied into the new workspace before running.
+**Expected**: All 8 nodes pass, 0 retries, 0 rollbacks. Metrics show ~100% success rate, cost ~$0.042, tokens ~24k. The `clarifications.json` from `scenarios/ambiguous/` is automatically copied into the new workspace before running. Evidence recorded in `runs/ambiguous/phase2-resumed/`.
 
 ---
 
 ### Optional: Compile and Test the Generated App
 
-Replay uses `--skip-build` (no Java or Maven required). To also compile and test the generated application:
+`--skip-build` skips the Maven build (writes `{"ok": true, "skipped": true}`). Greenfield was recorded **with the build on**; ambiguous was recorded **with `--skip-build`**. Replay must use the same build setting as the recording.
+
+To compile and test the generated application:
 
 - Use **JDK 17 to 21** (JDK 25+ breaks Mockito's bundled Byte Buddy — a re-record under JDK 27 failed, evidence in `runs/failure-real-2/greenfield-rerecord-mockito`).
 - Run the same commands **without `--skip-build`**.
 - Maven must be installed and on `PATH`.
 
 ```bash
-# Example: greenfield replay with build
+# Example: greenfield replay with build (matches the original recording)
 python -m orchestrator run \
   --requirement scenarios/greenfield/requirement.md \
   --run-id greenfield-replay-build \
@@ -323,6 +324,8 @@ python -m orchestrator run \
   --approve auto \
   --cost-cap 3.0
 ```
+
+**Note**: `--cost-cap` does not change the prompt hash; fixtures are keyed by `(model + system + user)` only.
 
 ### Record Mode (Requires API Key)
 ```bash
@@ -334,7 +337,7 @@ python -m orchestrator run \
   --approve auto \
   --cost-cap 1.5
 ```
-Fixtures are written to `fixtures/` under the run workdir.
+Fixtures are written to `fixtures/` at the repo root.
 
 ### View Metrics
 ```bash
@@ -359,8 +362,8 @@ python -m orchestrator metrics greenfield-replay
 The goal was a **deterministic orchestration engine** for LLM-driven SDLC, not an autonomous coding agent. The engine owns the control flow (DAG, gates, retries, rollback, approvals, audit) while delegating domain work to specialized agents behind a stable `LLMClient` protocol. This separation makes the system testable, replayable, and auditable — properties that pure agent loops lack.
 
 ### Artifacts Produced
-- **Orchestrator library** (`orchestrator/`) — ~3,000 lines of typed Python (Pydantic models, graph, engine, agents, gates, policy, approvals, workspace, LLM clients, CLI).
-- **Prompts** (`prompts/*.v1.md`) — versioned, reviewable, one per agent.
+- **Orchestrator library** (`orchestrator/`) — 4,919 lines of typed Python (Pydantic models, graph, engine, agents, gates, policy, approvals, workspace, LLM clients, CLI).
+- **Prompts** (`orchestrator/prompts/*.v1.md`) — versioned, reviewable, one per agent.
 - **Three scenario runs** under `runs/` — complete audit trails, metrics, generated source code.
 - **Failure evidence** under `runs/failure-real*/` and `runs/failure-injection/` — real and injected failures with audit traces.
 - **Documentation** — `docs/architecture.md` (Mermaid diagrams), `docs/CONTRACTS.md` (API signatures), `docs/GREENFIELD_NOTES.md`, `docs/BROWNFIELD_NOTES.md`, `PLAN.md` (checklist).
@@ -383,16 +386,16 @@ The goal was a **deterministic orchestration engine** for LLM-driven SDLC, not a
 
 ### Limitations (Honest)
 1. **Brownfield incomplete** — The pipeline catches regressions but the model couldn't fix them in 4 retries. This is a model capability limit, not an engine bug.
-2. **Cost metrics are optimistic** — Failed attempt costs are not fully attributed.
+2. **Cost metrics are optimistic** — Failed attempt costs are not fully attributed (actual Anthropic console spend for brownfield was ~$0.34 vs. $0.0045 reported).
 3. **Record mode is expensive** — Each run calls the API; only replay is free.
 4. **Non-determinism** — Fixtures freeze one sample; a different record run produces different code.
 5. **400 errors burn retries** — No distinction between retryable (transient) and non-retryable (bad request) API errors.
 6. **Open redirect** — Inherent to the shortener demo; accepted risk.
-7. **Test runner skips build in replay** — `--skip-build` writes `{"ok": true, "skipped": true}`. Real `mvn test` only runs in record/live mode.
-8. **Single lock for parallel writes** — Contention is low but present; fine-grained locking would complicate the audit chain.
-9. **No persistence across restarts** — The URL shortener demo uses in-memory storage. The orchestrator itself persists `RunState` and `AuditLog` to disk.
-10. **Replay must use the same flags as the recording** — Fixtures are keyed by the full prompt (model + system + user). Changing flags like `--skip-build` or `--cost-cap` changes the prompt hash, so the fixture won't match. Use the exact flags from the original run.
-11. **JDK 25+ breaks Mockito** — A re-record under JDK 27 failed because Spring Boot's bundled Byte Buddy does not support it (evidence: `runs/failure-real-2/greenfield-rerecord-mockito`).
+7. **Single lock for parallel writes** — Contention is low but present; fine-grained locking would complicate the audit chain.
+8. **No persistence across restarts** — The URL shortener demo uses in-memory storage. The orchestrator itself persists `RunState` and `AuditLog` to disk.
+9. **Replay must use the same build setting as the recording** — Greenfield was recorded with the build on; ambiguous with `--skip-build`. Changing `--skip-build` changes the user prompt and thus the fixture key.
+10. **JDK 25+ breaks Mockito** — A re-record under JDK 27 failed because Spring Boot's bundled Byte Buddy does not support it (evidence: `runs/failure-real-2/greenfield-rerecord-mockito`).
+11. **All committed scenario runs used `--approve auto`** — The human-approval path is covered by unit tests (providers, rejection, pause) and the ambiguous pause, not by a human-approved release in a recorded run.
 
 ---
 
