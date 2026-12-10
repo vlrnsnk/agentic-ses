@@ -55,6 +55,13 @@ async def _run_pipeline(
     requirement_content = requirement_file.read_text()
     (workdir / "requirement.md").write_text(requirement_content)
 
+    # Auto-copy clarifications.json if it exists next to the requirement file
+    clarifications_src = requirement_file.parent / "clarifications.json"
+    if clarifications_src.exists():
+        clarifications_content = clarifications_src.read_text()
+        (workdir / "clarifications.json").write_text(clarifications_content)
+        sys.stdout.write(f"using clarifications: {clarifications_src}\n")
+
     # Copy baseline into workspace if given
     if baseline_dir and baseline_dir.exists():
         for item in baseline_dir.iterdir():

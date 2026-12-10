@@ -666,9 +666,10 @@ async def test_implement_agent_mvn_missing_skips_compile_check(monkeypatch):
         workdir = Path(tmpdir)
         _write_design_and_openapi(workdir)
 
-        # Hide mvn from PATH
-        monkeypatch.delenv("PATH", raising=False)
-        monkeypatch.setenv("PATH", "/usr/bin:/bin")  # Minimal PATH without mvn
+        # Hide mvn by monkeypatching shutil.which
+        import shutil
+
+        monkeypatch.setattr(shutil, "which", lambda _: None)
 
         app_java = """package com.example;
 
@@ -1592,9 +1593,10 @@ async def test_implement_agent_brownfield_mvn_missing_skips_test_check(monkeypat
         analysis = {"impacted_files": [], "impacted_apis": [], "data_flows": [], "risks": []}
         (workdir / "analysis.json").write_text(json.dumps(analysis))
 
-        # Hide mvn from PATH
-        monkeypatch.delenv("PATH", raising=False)
-        monkeypatch.setenv("PATH", "/usr/bin:/bin")  # Minimal PATH without mvn
+        # Hide mvn by monkeypatching shutil.which
+        import shutil
+
+        monkeypatch.setattr(shutil, "which", lambda _: None)
 
         app_java = """package com.example;
 

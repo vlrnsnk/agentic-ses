@@ -402,6 +402,143 @@ def test_metrics_command_arguments():
     assert args.workspaces_dir == Path("my_workspaces")
 
 
+# ===== Clarifications auto-copy tests =====
+
+
+@pytest.mark.asyncio
+async def test_run_pipeline_copies_clarifications_json(tmp_path, capsys):
+    """Test that clarifications.json is copied from requirement directory to workspace."""
+    # Create a requirement file in a subdirectory
+    req_dir = tmp_path / "requirements" / "my-project"
+    req_dir.mkdir(parents=True)
+    req_file = req_dir / "requirement.md"
+    req_file.write_text("Build a simple API")
+
+    # Create clarifications.json next to requirement.md
+    clarifications = {"question1": "answer1", "question2": "answer2"}
+    (req_dir / "clarifications.json").write_text(json.dumps(clarifications))
+
+    fixtures_dir = tmp_path / "fixtures"
+    fixtures_dir.mkdir()
+    workspaces_dir = tmp_path / "workspaces"
+
+    with patch("orchestrator.cli.Engine") as mock_engine_class:
+        mock_engine = AsyncMock()
+        mock_engine._state = MagicMock()
+        mock_engine._state.safe_stop = None
+        mock_engine._state.paused = None
+        mock_engine._state.nodes = {
+            "requirements": MagicMock(status=Status.DONE),
+            "design": MagicMock(status=Status.DONE),
+            "implement": MagicMock(status=Status.DONE),
+            "test_plan": MagicMock(status=Status.DONE),
+            "tests": MagicMock(status=Status.DONE),
+            "docs": MagicMock(status=Status.DONE),
+            "security": MagicMock(status=Status.DONE),
+            "release": MagicMock(status=Status.DONE),
+        }
+        mock_engine_class.return_value = mock_engine
+
+        with patch("orchestrator.cli.compute_metrics") as mock_compute:
+            mock_compute.return_value = {
+                "success_rate": 1.0,
+                "retries": 0,
+                "rollbacks": 0,
+                "safe_stops": 0,
+                "mttr_seconds": 0.0,
+                "e2e_seconds": 1.0,
+                "total_cost_usd": 0.0,
+                "total_tokens": 0,
+            }
+
+            exit_code = await _run_pipeline(
+                requirement_file=req_file,
+                run_id="test-run",
+                mode="replay",
+                approve="auto",
+                baseline_dir=None,
+                skip_build=True,
+                cost_cap=3.0,
+                fixtures_dir=fixtures_dir,
+                workspaces_dir=workspaces_dir,
+            )
+
+            assert exit_code == 0
+            # Check that clarifications.json was copied to workspace
+            workdir = workspaces_dir / "test-run"
+            clarifications_dest = workdir / "clarifications.json"
+            assert clarifications_dest.exists()
+            copied_content = json.loads(clarifications_dest.read_text())
+            assert copied_content == clarifications
+
+            # Check that the message was printed
+            captured = capsys.readouterr()
+            assert "using clarifications:" in captured.out
+            assert str(req_dir / "clarifications.json") in captured.out
+
+
+@pytest.mark.asyncio
+async def test_run_pipeline_no_clarifications_json(tmp_path, capsys):
+    """Test that absence of clarifications.json doesn't change behavior."""
+    req_file = tmp_path / "requirement.md"
+    req_file.write_text("Build a simple API")
+
+    fixtures_dir = tmp_path / "fixtures"
+    fixtures_dir.mkdir()
+    workspaces_dir = tmp_path / "workspaces"
+
+    with patch("orchestrator.cli.Engine") as mock_engine_class:
+        mock_engine = AsyncMock()
+        mock_engine._state = MagicMock()
+        mock_engine._state.safe_stop = None
+        mock_engine._state.paused = None
+        mock_engine._state.nodes = {
+            "requirements": MagicMock(status=Status.DONE),
+            "design": MagicMock(status=Status.DONE),
+            "implement": MagicMock(status=Status.DONE),
+            "test_plan": MagicMock(status=Status.DONE),
+            "tests": MagicMock(status=Status.DONE),
+            "docs": MagicMock(status=Status.DONE),
+            "security": MagicMock(status=Status.DONE),
+            "release": MagicMock(status=Status.DONE),
+        }
+        mock_engine_class.return_value = mock_engine
+
+        with patch("orchestrator.cli.compute_metrics") as mock_compute:
+            mock_compute.return_value = {
+                "success_rate": 1.0,
+                "retries": 0,
+                "rollbacks": 0,
+                "safe_stops": 0,
+                "mttr_seconds": 0.0,
+                "e2e_seconds": 1.0,
+                "total_cost_usd": 0.0,
+                "total_tokens": 0,
+            }
+
+            exit_code = await _run_pipeline(
+                requirement_file=req_file,
+                run_id="test-run",
+                mode="replay",
+                approve="auto",
+                baseline_dir=None,
+                skip_build=True,
+                cost_cap=3.0,
+                fixtures_dir=fixtures_dir,
+                workspaces_dir=workspaces_dir,
+            )
+
+            assert exit_code == 0
+            # Check that no clarifications.json was created
+            workdir = workspaces_dir / "test-run"
+            clarifications_dest = workdir / "clarifications.json"
+            assert not clarifications_dest.exists()
+
+            # Check that no message was printed
+            captured = capsys.readouterr()
+            assert "using clarifications:" not in captured.out
+
+
 # ===== Brownfield changes.diff tests =====
 
 

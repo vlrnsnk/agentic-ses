@@ -238,9 +238,21 @@ pip install -e .
 pytest -q
 ```
 
-### Replay Each Scenario (Zero Cost, Zero Network)
+### Replay Each Scenario (Zero Cost, Zero Network — Works From a Clean Clone)
+
+**Prerequisites**: Python 3.11+, `venv`, no API key, no Maven needed (`--skip-build`).
+
 ```bash
-# Greenfield
+# 0. Clone and set up (run once)
+git clone <repo-url> agentic-ses
+cd agentic-ses
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+#### Greenfield — 100% success, cost shown is the recorded cost
+```bash
 python -m orchestrator run \
   --requirement scenarios/greenfield/requirement.md \
   --run-id greenfield-replay \
@@ -248,8 +260,11 @@ python -m orchestrator run \
   --approve auto \
   --skip-build \
   --cost-cap 3.0
+```
+**Expected**: All 8 nodes pass, 0 retries, 0 rollbacks. Metrics table shows ~100% success rate, cost ~$0.166, tokens ~60k.
 
-# Brownfield
+#### Brownfield — Partial (demonstrates safety mechanisms)
+```bash
 python -m orchestrator run \
   --requirement scenarios/brownfield/requirement.md \
   --run-id brownfield-replay \
@@ -258,9 +273,12 @@ python -m orchestrator run \
   --baseline scenarios/brownfield/baseline \
   --skip-build \
   --cost-cap 3.0
+```
+**Expected**: Pipeline detects regression via test gate, rolls back, exhausts 4 retries, safe-stops. Metrics show 0% success rate, 4 retries, 4 rollbacks, 1 safe stop. `changes.diff` is written to the workspace.
 
-# Ambiguous (two phases)
-# Phase 1: pauses with open questions
+#### Ambiguous — Two phases (pause → resume with clarifications)
+```bash
+# Phase 1: pauses at requirements with 7 open questions
 python -m orchestrator run \
   --requirement scenarios/ambiguous/requirement.md \
   --run-id ambiguous-phase1 \
@@ -268,9 +286,11 @@ python -m orchestrator run \
   --approve auto \
   --skip-build \
   --cost-cap 3.0
+```
+**Expected**: Run pauses at `requirements` node (status `AWAITING_APPROVAL`). Workspace contains `requirement.md` and `clarifications.json` (auto-copied from scenario directory). Console prints: `using clarifications: scenarios/ambiguous/clarifications.json`.
 
-# Phase 2: resume with clarifications
-cp scenarios/ambiguous/clarifications.json workspaces/ambiguous-phase1/clarifications.json
+```bash
+# Phase 2: resume — clarifications.json is auto-copied from the requirement directory
 python -m orchestrator run \
   --requirement scenarios/ambiguous/requirement.md \
   --run-id ambiguous-phase2 \
@@ -279,6 +299,7 @@ python -m orchestrator run \
   --skip-build \
   --cost-cap 3.0
 ```
+**Expected**: All 8 nodes pass, 0 retries, 0 rollbacks. Metrics show ~100% success rate, cost ~$0.042, tokens ~24k. The `clarifications.json` from `scenarios/ambiguous/` is automatically copied into the new workspace before running.
 
 ### Record Mode (Requires API Key)
 ```bash
