@@ -1286,3 +1286,415 @@ def test_implement_agent_uses_sonnet_model():
     from orchestrator.agents.implement import ImplementAgent
 
     assert ImplementAgent.model == "claude-sonnet-5-5"
+
+
+# ===== Brownfield test check tests =====
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_brownfield_runs_test_check(monkeypatch):
+    """In brownfield mode (analysis.json exists), agent should run mvn test instead of compile."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        # Create analysis.json to trigger brownfield mode
+        analysis = {"impacted_files": [], "impacted_apis": [], "data_flows": [], "risks": []}
+        (workdir / "analysis.json").write_text(json.dumps(analysis))
+
+        app_java = """package com.example;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
+"""
+        controller_java = """package com.example;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api")
+public class TestController {
+
+    @GetMapping("/hello")
+    public String hello() {
+        return "world";
+    }
+}
+"""
+        fake_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/Application.java", "content": app_java},
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+        llm = FakeClient([fake_output])
+
+        ctx = _make_context(workdir, llm, skip_build=False)
+
+        # Mock the test check to verify it's called (not compile check)
+        from orchestrator.agents.implement import ImplementAgent
+
+        test_check_called = {"called": False}
+        compile_check_called = {"called": False}
+
+        original_test_check = ImplementAgent._run_test_check
+        original_compile_check = ImplementAgent._run_compile_check
+
+        async def mock_test_check(self, workdir, audit):
+            test_check_called["called"] = True
+
+        async def mock_compile_check(self, workdir, audit):
+            compile_check_called["called"] = True
+
+        ImplementAgent._run_test_check = mock_test_check
+        ImplementAgent._run_compile_check = mock_compile_check
+
+        try:
+            agent = ImplementAgent(llm, skip_build=False)
+            result = await agent.run(ctx)
+
+            assert result is not None
+            assert test_check_called["called"] is True
+            assert compile_check_called["called"] is False
+        finally:
+            ImplementAgent._run_test_check = original_test_check
+            ImplementAgent._run_compile_check = original_compile_check
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_greenfield_runs_compile_check(monkeypatch):
+    """In greenfield mode (no analysis.json, no src/main), agent should run mvn compile."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        # No analysis.json and no src/main/java -> greenfield mode
+
+        app_java = """package com.example;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
+"""
+        controller_java = """package com.example;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api")
+public class TestController {
+
+    @GetMapping("/hello")
+    public String hello() {
+        return "world";
+    }
+}
+"""
+        fake_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/Application.java", "content": app_java},
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+        llm = FakeClient([fake_output])
+
+        ctx = _make_context(workdir, llm, skip_build=False)
+
+        # Mock the checks to verify which one is called
+        from orchestrator.agents.implement import ImplementAgent
+
+        test_check_called = {"called": False}
+        compile_check_called = {"called": False}
+
+        original_test_check = ImplementAgent._run_test_check
+        original_compile_check = ImplementAgent._run_compile_check
+
+        async def mock_test_check(self, workdir, audit):
+            test_check_called["called"] = True
+
+        async def mock_compile_check(self, workdir, audit):
+            compile_check_called["called"] = True
+
+        ImplementAgent._run_test_check = mock_test_check
+        ImplementAgent._run_compile_check = mock_compile_check
+
+        try:
+            agent = ImplementAgent(llm, skip_build=False)
+            result = await agent.run(ctx)
+
+            assert result is not None
+            assert test_check_called["called"] is False
+            assert compile_check_called["called"] is True
+        finally:
+            ImplementAgent._run_test_check = original_test_check
+            ImplementAgent._run_compile_check = original_compile_check
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_brownfield_test_failure_then_retry_succeeds(monkeypatch):
+    """Brownfield test failure then retry succeeds with test name in prompt."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        # Create analysis.json to trigger brownfield mode
+        analysis = {"impacted_files": [], "impacted_apis": [], "data_flows": [], "risks": []}
+        (workdir / "analysis.json").write_text(json.dumps(analysis))
+
+        # First response: valid code
+        app_java = """package com.example;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
+"""
+        controller_java = """package com.example;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api")
+public class TestController {
+
+    @GetMapping("/hello")
+    public String hello() {
+        return "world";
+    }
+}
+"""
+        bad_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/Application.java", "content": app_java},
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+
+        # Second response: corrected code (same but simulating fix)
+        good_output = json.dumps(
+            {
+                "files": [
+                    {"path": "src/main/java/com/example/Application.java", "content": app_java},
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+
+        # FakeClient returns bad first, then good
+        llm = FakeClient([bad_output, good_output])
+
+        # Mock test check to simulate failure then success
+        from orchestrator.agents.implement import ImplementAgent
+
+        call_count = {"count": 0}
+
+        original_test_check = ImplementAgent._run_test_check
+
+        async def mock_test_check(self, workdir, audit):
+            call_count["count"] += 1
+            if call_count["count"] == 1:
+                # First call: simulate test failure with surefire output
+                error_msg = (
+                    "Tests failed:\n"
+                    "LinkControllerTest.testShorten()  FAILED\n"
+                    "  AssertionError: Expected 201 but got 400\n"
+                    "LinkControllerTest.testRedirect()  FAILED\n"
+                    "  AssertionError: Expected 302 but got 404\n"
+                    "Tests run: 2, Failures: 2, Errors: 0, Skipped: 0\n"
+                    "<<< FAILURE! - in LinkControllerTest\n"
+                )
+                raise RuntimeError(error_msg) from None
+            # Second call: success (no exception)
+
+        ImplementAgent._run_test_check = mock_test_check
+
+        try:
+            ctx = _make_context(workdir, llm, skip_build=False)
+            agent = ImplementAgent(llm, skip_build=False)
+
+            # First attempt - should fail with test error
+            with pytest.raises(ImplementAgentError, match="Tests failed"):
+                await agent.run(ctx)
+
+            # Check that test error was stored
+            assert agent._last_rejection_error is not None
+            assert "Tests failed" in agent._last_rejection_error
+            assert "LinkControllerTest.testShorten" in agent._last_rejection_error
+            assert "AssertionError" in agent._last_rejection_error
+
+            # Next prompt should include test failure message with the specific instruction
+            prompt = agent.build_user_prompt(ctx)
+            assert "Your change broke existing tests:" in prompt
+            assert "LinkControllerTest.testShorten" in prompt
+            assert "Fix the main code. Do not edit or delete existing tests" in prompt
+            assert "unless the requirement explicitly changes that behavior" in prompt
+
+            # Now run with good output (simulating retry with corrected code)
+            llm2 = FakeClient([good_output])
+            agent2 = ImplementAgent(llm2, skip_build=False)
+            agent2._last_rejection_error = agent._last_rejection_error
+
+            ctx2 = _make_context(workdir, llm2, skip_build=False)
+            result = await agent2.run(ctx2)
+
+            assert result is not None
+            # 2 LLM files + 1 template pom.xml = 3 artifacts
+            assert len(result.artifacts) == 3
+
+        finally:
+            ImplementAgent._run_test_check = original_test_check
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_brownfield_mvn_missing_skips_test_check(monkeypatch):
+    """Mvn missing in brownfield mode skips test check, recorded in audit."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        # Create analysis.json to trigger brownfield mode
+        analysis = {"impacted_files": [], "impacted_apis": [], "data_flows": [], "risks": []}
+        (workdir / "analysis.json").write_text(json.dumps(analysis))
+
+        # Hide mvn from PATH
+        monkeypatch.delenv("PATH", raising=False)
+        monkeypatch.setenv("PATH", "/usr/bin:/bin")  # Minimal PATH without mvn
+
+        app_java = """package com.example;
+
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {}
+"""
+        controller_java = """package com.example;
+
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class TestController {}
+"""
+        fake_output = json.dumps(
+            {
+                "files": [
+                    {
+                        "path": "src/main/java/com/example/Application.java",
+                        "content": app_java,
+                    },
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+        llm = FakeClient([fake_output])
+
+        ctx = _make_context(workdir, llm, skip_build=False)
+        result = await run_implement_agent(ctx)
+
+        assert result is not None
+        # 2 LLM files + 1 template pom.xml = 3 artifacts
+        assert len(result.artifacts) == 3
+
+        # Check audit has test_skipped record
+        audit_content = (workdir / "audit.jsonl").read_text()
+        assert "test_skipped: mvn not installed" in audit_content
+
+
+@pytest.mark.asyncio
+async def test_implement_agent_brownfield_skip_build_skips_test_check():
+    """When skip_build=True in brownfield mode, test check should be skipped."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workdir = Path(tmpdir)
+        _write_design_and_openapi(workdir)
+
+        # Create analysis.json to trigger brownfield mode
+        analysis = {"impacted_files": [], "impacted_apis": [], "data_flows": [], "risks": []}
+        (workdir / "analysis.json").write_text(json.dumps(analysis))
+
+        app_java = """package com.example;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+
+@SpringBootApplication
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}
+"""
+        controller_java = """package com.example;
+
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api")
+public class TestController {
+
+    @GetMapping("/hello")
+    public String hello() {
+        return "world";
+    }
+}
+"""
+        fake_output = json.dumps(
+            {
+                "files": [
+                    {
+                        "path": "src/main/java/com/example/Application.java",
+                        "content": app_java,
+                    },
+                    {
+                        "path": "src/main/java/com/example/TestController.java",
+                        "content": controller_java,
+                    },
+                ]
+            }
+        )
+        llm = FakeClient([fake_output])
+
+        # Create context with skip_build=True
+        ctx = _make_context(workdir, llm, skip_build=True)
+        result = await run_implement_agent(ctx)
+
+        assert result is not None
+        # 2 LLM files + 1 template pom.xml = 3 artifacts
+        assert len(result.artifacts) == 3

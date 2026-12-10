@@ -1,0 +1,49 @@
+{
+  "impacted_files": [
+    "src/main/java/com/example/shortener/model/ShortLink.java",
+    "src/main/java/com/example/shortener/service/LinkService.java",
+    "src/main/java/com/example/shortener/web/LinkController.java",
+    "src/main/java/com/example/shortener/web/Dtos.java",
+    "src/main/java/com/example/shortener/web/GlobalExceptionHandler.java",
+    "src/main/java/com/example/shortener/repository/ShortLinkRepository.java",
+    "src/main/java/com/example/shortener/repository/InMemoryShortLinkRepository.java",
+    "src/main/resources/application.properties",
+    "src/test/java/com/example/shortener/LinkControllerIntegrationTest.java",
+    "src/test/java/com/example/shortener/service/LinkServiceTest.java"
+  ],
+  "new_files": [
+    "src/main/java/com/example/shortener/service/LinkExpiredException.java",
+    "src/main/java/com/example/shortener/service/RateLimitExceededException.java",
+    "src/main/java/com/example/shortener/service/RateLimiter.java",
+    "src/main/java/com/example/shortener/config/ClockConfig.java",
+    "src/main/java/com/example/shortener/config/RateLimitProperties.java",
+    "src/main/java/com/example/shortener/web/RateLimitInterceptor.java",
+    "src/main/java/com/example/shortener/config/WebConfig.java",
+    "src/test/resources/application.properties",
+    "src/test/java/com/example/shortener/service/RateLimiterTest.java",
+    "src/test/java/com/example/shortener/service/LinkExpiryTest.java"
+  ],
+  "impacted_apis": [
+    "POST /api/links (new optional expiresInMinutes field; new 429 response with Retry-After)",
+    "GET /{code} (redirect now returns 410 Gone for expired links)",
+    "GET /api/links/{code}/analytics (must remain readable for expired links; no behavior change expected)"
+  ],
+  "data_flows": [
+    "Create: POST /api/links -> LinkController.create -> rate limit check keyed by request.getRemoteAddr() (RateLimiter, in-memory fixed window using Clock) -> LinkService.create computes expiresAt = Clock.instant() + expiresInMinutes -> ShortLinkRepository.saveIfAbsent stores ShortLink with expiresAt -> 201 LinkResponse (expiresAt included when set)",
+    "Redirect: GET /{code} -> LinkController.redirect -> LinkService.resolveAndRecord checks expiresAt against Clock.instant() -> if expired, throw LinkExpiredException (no click recorded) -> GlobalExceptionHandler maps to 410; otherwise record ClickEvent and 302 to longUrl; redirects bypass rate limiter",
+    "Analytics: GET /api/links/{code}/analytics -> LinkService.get (no expiry check) -> ShortLink totals and recent clicks -> AnalyticsResponse (expiry status may be exposed)",
+    "Rate limit rejection: POST /api/links over limit -> RateLimiter returns retry-after seconds -> RateLimitExceededException or interceptor -> 429 with Retry-After header and ErrorResponse body"
+  ],
+  "risks": [
+    "Rate limiting is per-instance and in-memory; state is lost on restart and not shared across replicas.",
+    "Fixed-window algorithm permits up to 2x the limit in bursts across window boundaries.",
+    "Per-IP counter map is unbounded and needs eviction of expired windows to avoid memory growth from many distinct IPs.",
+    "Using request.getRemoteAddr() behind a reverse proxy makes all clients share one IP and be throttled together; X-Forwarded-For is intentionally ignored per clarifications.",
+    "Existing tests create many links from one IP; they require the test application.properties override (max-requests=1000) or they will start receiving 429s.",
+    "Adding Clock injection changes LinkService and ShortLink constructors; existing LinkServiceTest uses direct construction (new LinkService(repository)) and will break unless a constructor overload or default Clock is kept.",
+    "Adding a required expiresAt to ShortLink or changing CreateLinkRequest affects Jackson deserialization (fail-on-unknown-properties=true) and must remain backward compatible with existing request bodies.",
+    "Expired links are retained, so the repository grows without bound; no cleanup is in scope.",
+    "Clock-based expiry comparisons must be consistent across concurrent requests; expiry checked at redirect time means a link can expire mid-request.",
+    "Returning 410 for redirects while analytics stay readable may leak existence/expiry state of codes to any caller."
+  ]
+}

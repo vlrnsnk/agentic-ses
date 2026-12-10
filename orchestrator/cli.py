@@ -116,10 +116,16 @@ async def _run_pipeline(
         cost_cap_usd=cost_cap,
     )
 
+    # Write changes.diff for brownfield runs on any terminal state
+    def _write_diff_if_brownfield():
+        if baseline_dir and baseline_dir.exists():
+            _write_changes_diff(workdir)
+
     try:
         await engine.run()
     except Exception as e:
         sys.stderr.write(f"Pipeline error: {e}\n")
+        _write_diff_if_brownfield()
         return 1
 
     # Print metrics
@@ -128,6 +134,9 @@ async def _run_pipeline(
         metrics = compute_metrics(audit_path)
         table = render_table(metrics)
         sys.stdout.write("\n" + table + "\n")
+
+    # Write changes.diff for brownfield runs on any terminal state
+    _write_diff_if_brownfield()
 
     # Check if safe-stop was triggered
     if engine._state.safe_stop:
@@ -140,9 +149,10 @@ async def _run_pipeline(
             sys.stderr.write(f"\nNode {node_id} failed\n")
             return 3
 
-    # Write changes.diff for brownfield runs (git diff from initial commit to HEAD, excluding logs/)
-    if baseline_dir and baseline_dir.exists():
-        _write_changes_diff(workdir)
+    # Check if paused
+    if engine._state.paused:
+        sys.stderr.write(f"\nPipeline paused: {engine._state.paused}\n")
+        return 4
 
     return 0
 

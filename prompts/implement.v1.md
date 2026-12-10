@@ -56,3 +56,12 @@ When "Brownfield Mode: Enhance Existing Codebase" is present in the prompt:
 - The `analysis.json` lists impacted files and APIs — focus your changes there.
 - New files go under `src/main/java/...` following the existing package structure.
 - Modified files must be returned with their full updated content.
+
+## Brownfield Mode: Test Verification
+
+In brownfield mode, your changes will be verified by running `mvn test` against the existing test suite.
+- All existing baseline tests must pass after your changes.
+- If tests fail, you will receive the failure output and must fix the main code.
+- Do not edit or delete existing tests unless the requirement explicitly changes that behavior.
+
+Existing tests share one client IP. Rate limiting and expiry must not break them; follow the clarification about configurable limits and a test application.properties.

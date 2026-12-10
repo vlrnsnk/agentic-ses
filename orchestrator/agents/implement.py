@@ -1,6 +1,7 @@
 """Implement agent for the orchestrator."""
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -59,10 +60,62 @@ class ImplementAgent(Agent):
         self.skip_build = skip_build
         self._last_rejection_error: str | None = None
         self._last_file_paths: list[str] = []
+        self._brownfield: bool | None = None  # Cached brownfield detection
 
     def _is_brownfield(self, workdir: Path) -> bool:
-        """Detect if this is a brownfield project (has analysis.json or existing src/main)."""
-        return (workdir / "analysis.json").exists() or (workdir / "src" / "main" / "java").exists()
+        """Detect if this is a brownfield project (has analysis.json or existing src/main).
+
+        Result is cached on first call to avoid false positives after agent writes files.
+        """
+        if self._brownfield is None:
+            self._brownfield = (workdir / "analysis.json").exists() or (
+                workdir / "src" / "main" / "java"
+            ).exists()
+        return self._brownfield
+
+    def _extract_surefire_failures(self, output: str) -> str:
+        """Extract surefire test failure lines from Maven output.
+
+        Prefers them over Spring startup logs.
+        """
+        # Look for typical surefire failure patterns
+        lines = output.splitlines()
+        failure_lines = []
+
+        pattern_list = [
+            "FAILURE!",
+            "Tests run:",
+            "Failures:",
+            "Errors:",
+            "Skipped:",
+            "<<< FAILURE!",
+            "<<< ERROR!",
+            "FAILED",
+            "test.*FAILED",
+            "AssertionError",
+            "assertion failed",
+            "Expected:",
+            "Actual:",
+            "org.junit",
+            "org.assertj",
+            "org.opentest4j",
+        ]
+        re_class_method = re.compile(r"[A-Z][a-zA-Z]*Test[a-zA-Z]*\.[a-zA-Z]*\(.*\)")
+        re_method_failed = re.compile(r"test[A-Z][a-zA-Z]*\s+(FAILED|ERROR)")
+
+        for line in lines:
+            if (
+                any(p in line for p in pattern_list)
+                or re_class_method.search(line)
+                or re_method_failed.search(line)
+            ):
+                failure_lines.append(line)
+
+        if failure_lines:
+            return "\n".join(failure_lines[:50])  # Limit to first 50 failure lines
+
+        # Fallback: return first 3000 chars of full output
+        return output[:3000]
 
     def _read_existing_src_files(self, workdir: Path) -> str:
         """Read all existing Java files under src/main/java for brownfield context."""
@@ -148,6 +201,12 @@ class ImplementAgent(Agent):
                     "Do NOT rewrite untouched files. Do NOT break existing endpoints.",
                     "The template pom.xml is already provided and will be kept unchanged.",
                     "",
+                    (
+                        "Existing tests share one client IP. Rate limiting and expiry "
+                        "must not break them; follow the clarification about configurable "
+                        "limits and a test application.properties."
+                    ),
+                    "",
                     self._read_analysis(workdir),
                     "",
                     self._read_existing_src_files(workdir),
@@ -171,6 +230,15 @@ class ImplementAgent(Agent):
                 )
                 parts.append("")
                 parts.append(self._last_rejection_error)
+            elif "Tests failed" in self._last_rejection_error:
+                # Test failure variant for brownfield
+                parts.append(
+                    "Your change broke existing tests: "
+                    f"{self._last_rejection_error}. "
+                    "Fix the main code. Do not edit or delete existing tests "
+                    "unless the requirement explicitly changes that behavior."
+                )
+                parts.append("")
             else:
                 # Generalized rejection feedback for all other errors
                 file_paths_str = (
@@ -222,9 +290,13 @@ class ImplementAgent(Agent):
         # Validate completeness of the Spring Boot application
         self._validate_completeness(artifacts, ctx.workdir)
 
-        # Run compile check unless skip_build is set
+        # Run build check unless skip_build is set
         if not self.skip_build:
-            await self._run_compile_check(ctx.workdir, ctx.audit)
+            is_brownfield = self._is_brownfield(ctx.workdir)
+            if is_brownfield:
+                await self._run_test_check(ctx.workdir, ctx.audit)
+            else:
+                await self._run_compile_check(ctx.workdir, ctx.audit)
 
         return artifacts
 
@@ -318,6 +390,51 @@ class ImplementAgent(Agent):
             self._last_compile_error = str(e)
             raise RuntimeError(f"Compile check failed: {e}") from None
 
+    async def _run_test_check(self, workdir, audit) -> None:
+        """Run mvn test to verify existing tests pass (brownfield mode)."""
+        # Check if mvn is available
+        mvn_path = shutil.which("mvn")
+        if not mvn_path:
+            # Record skipped test in audit detail
+            audit.append(
+                run_id="",
+                node="implement",
+                decision="retry",  # using retry as a generic decision for recording
+                detail="test_skipped: mvn not installed",
+            )
+            return
+
+        # Verify command is allowed
+        cmd = ["mvn", "-q", "test"]
+        cmd_str = " ".join(cmd)
+        violation = check_command(cmd_str)
+        if violation:
+            raise RuntimeError(f"Test command blocked by policy: {violation.detail}")
+
+        # Run mvn test
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=workdir,
+                capture_output=True,
+                text=True,
+                timeout=300,
+            )
+
+            if result.returncode != 0:
+                # Capture output, preferring surefire failure lines
+                error_output = result.stdout + result.stderr
+                failure_excerpt = self._extract_surefire_failures(error_output)
+                self._last_test_error = failure_excerpt
+                raise RuntimeError(f"Tests failed:\n{failure_excerpt}") from None
+
+        except subprocess.TimeoutExpired:
+            self._last_test_error = "Tests timed out after 300 seconds"
+            raise RuntimeError(self._last_test_error) from None
+        except Exception as e:
+            self._last_test_error = str(e)
+            raise RuntimeError(f"Test check failed: {e}") from None
+
     async def run(self, ctx: RunContext) -> NodeResult:
         """Run the agent: build prompt, call LLM, validate, write artifacts, audit.
 
@@ -349,7 +466,12 @@ class ImplementAgent(Agent):
         except Exception as e:
             # Store rejection error for retry feedback (keep _last_file_paths for retry prompt)
             error_msg = str(e)
-            if "Compilation failed" in error_msg or "Missing required" in error_msg:
+            is_known_error = (
+                "Compilation failed" in error_msg
+                or "Missing required" in error_msg
+                or "Tests failed" in error_msg
+            )
+            if is_known_error:
                 self._last_rejection_error = error_msg
             elif isinstance(e, PolicyError):
                 self._last_rejection_error = f"Policy violation: {error_msg}"

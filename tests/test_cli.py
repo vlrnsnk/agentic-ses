@@ -139,6 +139,7 @@ async def test_run_pipeline_replay_mode(tmp_path):
         mock_engine = AsyncMock()
         mock_engine._state = MagicMock()
         mock_engine._state.safe_stop = None
+        mock_engine._state.paused = None  # Explicitly set to None, not MagicMock
         mock_engine._state.nodes = {
             "requirements": MagicMock(status=Status.DONE),
             "design": MagicMock(status=Status.DONE),
@@ -295,6 +296,7 @@ async def test_run_pipeline_replay_missing_fixture(tmp_path):
         mock_engine = AsyncMock()
         mock_engine._state = MagicMock()
         mock_engine._state.safe_stop = None
+        mock_engine._state.paused = None  # Explicitly set to None
         mock_engine._state.nodes = {}
         mock_engine_class.return_value = mock_engine
 
@@ -398,3 +400,334 @@ def test_metrics_command_arguments():
     assert args.command == "metrics"
     assert args.run_id == "test-123"
     assert args.workspaces_dir == Path("my_workspaces")
+
+
+# ===== Brownfield changes.diff tests =====
+
+
+@pytest.mark.asyncio
+async def test_changes_diff_written_on_brownfield_success(tmp_path):
+    """changes.diff should be written on successful brownfield run."""
+    req_file = tmp_path / "requirement.md"
+    req_file.write_text("Add feature")
+
+    # Create baseline directory (simulates brownfield)
+    baseline_dir = tmp_path / "baseline"
+    baseline_dir.mkdir()
+    (baseline_dir / "src").mkdir(parents=True)
+    (baseline_dir / "src" / "main").mkdir()
+    (baseline_dir / "src" / "main" / "java").mkdir()
+    (baseline_dir / "pom.xml").write_text("<project></project>")
+
+    fixtures_dir = tmp_path / "fixtures"
+    fixtures_dir.mkdir()
+    workspaces_dir = tmp_path / "workspaces"
+
+    with patch("orchestrator.cli.Engine") as mock_engine_class:
+        mock_engine = AsyncMock()
+        mock_engine._state = MagicMock()
+        mock_engine._state.safe_stop = None
+        mock_engine._state.paused = None
+        mock_engine._state.nodes = {
+            "requirements": MagicMock(status=Status.DONE),
+            "design": MagicMock(status=Status.DONE),
+            "implement": MagicMock(status=Status.DONE),
+            "test_plan": MagicMock(status=Status.DONE),
+            "tests": MagicMock(status=Status.DONE),
+            "docs": MagicMock(status=Status.DONE),
+            "security": MagicMock(status=Status.DONE),
+            "release": MagicMock(status=Status.DONE),
+        }
+        mock_engine_class.return_value = mock_engine
+
+        with patch("orchestrator.cli.compute_metrics") as mock_compute:
+            mock_compute.return_value = {
+                "success_rate": 1.0,
+                "retries": 0,
+                "rollbacks": 0,
+                "safe_stops": 0,
+                "mttr_seconds": 0.0,
+                "e2e_seconds": 1.0,
+                "total_cost_usd": 0.0,
+                "total_tokens": 0,
+            }
+
+            # Need to initialize git repo in the workdir for _write_changes_diff to work
+            # We'll mock _write_changes_diff to verify it's called
+            with patch("orchestrator.cli._write_changes_diff") as mock_write_diff:
+                exit_code = await _run_pipeline(
+                    requirement_file=req_file,
+                    run_id="test-run",
+                    mode="replay",
+                    approve="auto",
+                    baseline_dir=baseline_dir,
+                    skip_build=True,
+                    cost_cap=3.0,
+                    fixtures_dir=fixtures_dir,
+                    workspaces_dir=workspaces_dir,
+                )
+
+                assert exit_code == 0
+                mock_write_diff.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_changes_diff_written_on_brownfield_safe_stop(tmp_path):
+    """changes.diff should be written on brownfield safe-stop."""
+    req_file = tmp_path / "requirement.md"
+    req_file.write_text("Add feature")
+
+    baseline_dir = tmp_path / "baseline"
+    baseline_dir.mkdir()
+    (baseline_dir / "pom.xml").write_text("<project></project>")
+
+    fixtures_dir = tmp_path / "fixtures"
+    fixtures_dir.mkdir()
+    workspaces_dir = tmp_path / "workspaces"
+
+    with patch("orchestrator.cli.Engine") as mock_engine_class:
+        mock_engine = AsyncMock()
+        mock_engine._state = MagicMock()
+        mock_engine._state.safe_stop = "retries exhausted: implement"
+        mock_engine._state.paused = None
+        mock_engine._state.nodes = {
+            "implement": MagicMock(status=Status.FAILED),
+        }
+        mock_engine_class.return_value = mock_engine
+
+        with patch("orchestrator.cli.compute_metrics") as mock_compute:
+            mock_compute.return_value = {
+                "success_rate": 0.0,
+                "retries": 2,
+                "rollbacks": 0,
+                "safe_stops": 1,
+                "mttr_seconds": 0.0,
+                "e2e_seconds": 1.0,
+                "total_cost_usd": 0.0,
+                "total_tokens": 0,
+            }
+
+            with patch("orchestrator.cli._write_changes_diff") as mock_write_diff:
+                exit_code = await _run_pipeline(
+                    requirement_file=req_file,
+                    run_id="test-run",
+                    mode="replay",
+                    approve="auto",
+                    baseline_dir=baseline_dir,
+                    skip_build=True,
+                    cost_cap=3.0,
+                    fixtures_dir=fixtures_dir,
+                    workspaces_dir=workspaces_dir,
+                )
+
+                assert exit_code == 2  # safe-stop exit code
+                mock_write_diff.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_changes_diff_written_on_brownfield_pause(tmp_path):
+    """changes.diff should be written on brownfield pause."""
+    req_file = tmp_path / "requirement.md"
+    req_file.write_text("Add feature")
+
+    baseline_dir = tmp_path / "baseline"
+    baseline_dir.mkdir()
+    (baseline_dir / "pom.xml").write_text("<project></project>")
+
+    fixtures_dir = tmp_path / "fixtures"
+    fixtures_dir.mkdir()
+    workspaces_dir = tmp_path / "workspaces"
+
+    with patch("orchestrator.cli.Engine") as mock_engine_class:
+        mock_engine = AsyncMock()
+        mock_engine._state = MagicMock()
+        mock_engine._state.safe_stop = None
+        mock_engine._state.paused = "Waiting for clarification"
+        mock_engine._state.nodes = {
+            "requirements": MagicMock(status=Status.AWAITING_APPROVAL),
+        }
+        mock_engine_class.return_value = mock_engine
+
+        with patch("orchestrator.cli.compute_metrics") as mock_compute:
+            mock_compute.return_value = {
+                "success_rate": 1.0,
+                "retries": 0,
+                "rollbacks": 0,
+                "safe_stops": 0,
+                "mttr_seconds": 0.0,
+                "e2e_seconds": 1.0,
+                "total_cost_usd": 0.0,
+                "total_tokens": 0,
+            }
+
+            with patch("orchestrator.cli._write_changes_diff") as mock_write_diff:
+                exit_code = await _run_pipeline(
+                    requirement_file=req_file,
+                    run_id="test-run",
+                    mode="replay",
+                    approve="auto",
+                    baseline_dir=baseline_dir,
+                    skip_build=True,
+                    cost_cap=3.0,
+                    fixtures_dir=fixtures_dir,
+                    workspaces_dir=workspaces_dir,
+                )
+
+                assert exit_code == 4  # paused exit code
+                mock_write_diff.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_changes_diff_written_on_brownfield_failure(tmp_path):
+    """changes.diff should be written on brownfield node failure."""
+    req_file = tmp_path / "requirement.md"
+    req_file.write_text("Add feature")
+
+    baseline_dir = tmp_path / "baseline"
+    baseline_dir.mkdir()
+    (baseline_dir / "pom.xml").write_text("<project></project>")
+
+    fixtures_dir = tmp_path / "fixtures"
+    fixtures_dir.mkdir()
+    workspaces_dir = tmp_path / "workspaces"
+
+    with patch("orchestrator.cli.Engine") as mock_engine_class:
+        mock_engine = AsyncMock()
+        mock_engine._state = MagicMock()
+        mock_engine._state.safe_stop = None
+        mock_engine._state.paused = None
+        mock_engine._state.nodes = {
+            "implement": MagicMock(status=Status.FAILED),
+        }
+        mock_engine_class.return_value = mock_engine
+
+        with patch("orchestrator.cli.compute_metrics") as mock_compute:
+            mock_compute.return_value = {
+                "success_rate": 0.5,
+                "retries": 0,
+                "rollbacks": 0,
+                "safe_stops": 0,
+                "mttr_seconds": 0.0,
+                "e2e_seconds": 1.0,
+                "total_cost_usd": 0.0,
+                "total_tokens": 0,
+            }
+
+            with patch("orchestrator.cli._write_changes_diff") as mock_write_diff:
+                exit_code = await _run_pipeline(
+                    requirement_file=req_file,
+                    run_id="test-run",
+                    mode="replay",
+                    approve="auto",
+                    baseline_dir=baseline_dir,
+                    skip_build=True,
+                    cost_cap=3.0,
+                    fixtures_dir=fixtures_dir,
+                    workspaces_dir=workspaces_dir,
+                )
+
+                assert exit_code == 3  # node failed exit code
+                mock_write_diff.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_changes_diff_not_written_for_greenfield(tmp_path):
+    """changes.diff should NOT be written for greenfield runs (no baseline)."""
+    req_file = tmp_path / "requirement.md"
+    req_file.write_text("Build new app")
+
+    # No baseline_dir = greenfield
+    fixtures_dir = tmp_path / "fixtures"
+    fixtures_dir.mkdir()
+    workspaces_dir = tmp_path / "workspaces"
+
+    with patch("orchestrator.cli.Engine") as mock_engine_class:
+        mock_engine = AsyncMock()
+        mock_engine._state = MagicMock()
+        mock_engine._state.safe_stop = None
+        mock_engine._state.paused = None
+        mock_engine._state.nodes = {
+            "requirements": MagicMock(status=Status.DONE),
+            "design": MagicMock(status=Status.DONE),
+            "implement": MagicMock(status=Status.DONE),
+        }
+        mock_engine_class.return_value = mock_engine
+
+        with patch("orchestrator.cli.compute_metrics") as mock_compute:
+            mock_compute.return_value = {
+                "success_rate": 1.0,
+                "retries": 0,
+                "rollbacks": 0,
+                "safe_stops": 0,
+                "mttr_seconds": 0.0,
+                "e2e_seconds": 1.0,
+                "total_cost_usd": 0.0,
+                "total_tokens": 0,
+            }
+
+            with patch("orchestrator.cli._write_changes_diff") as mock_write_diff:
+                exit_code = await _run_pipeline(
+                    requirement_file=req_file,
+                    run_id="test-run",
+                    mode="replay",
+                    approve="auto",
+                    baseline_dir=None,  # Greenfield - no baseline
+                    skip_build=True,
+                    cost_cap=3.0,
+                    fixtures_dir=fixtures_dir,
+                    workspaces_dir=workspaces_dir,
+                )
+
+                assert exit_code == 0
+                mock_write_diff.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_changes_diff_written_on_brownfield_exception(tmp_path):
+    """changes.diff should be written on brownfield pipeline exception."""
+    req_file = tmp_path / "requirement.md"
+    req_file.write_text("Add feature")
+
+    baseline_dir = tmp_path / "baseline"
+    baseline_dir.mkdir()
+    (baseline_dir / "pom.xml").write_text("<project></project>")
+
+    fixtures_dir = tmp_path / "fixtures"
+    fixtures_dir.mkdir()
+    workspaces_dir = tmp_path / "workspaces"
+
+    with patch("orchestrator.cli.Engine") as mock_engine_class:
+        mock_engine = AsyncMock()
+        mock_engine.run.side_effect = RuntimeError("Pipeline error")
+        mock_engine._state = MagicMock()
+        mock_engine._state.safe_stop = None
+        mock_engine._state.paused = None
+        mock_engine_class.return_value = mock_engine
+
+        with patch("orchestrator.cli.compute_metrics") as mock_compute:
+            mock_compute.return_value = {
+                "success_rate": 0.0,
+                "retries": 0,
+                "rollbacks": 0,
+                "safe_stops": 0,
+                "mttr_seconds": 0.0,
+                "e2e_seconds": 1.0,
+                "total_cost_usd": 0.0,
+                "total_tokens": 0,
+            }
+
+            with patch("orchestrator.cli._write_changes_diff") as mock_write_diff:
+                exit_code = await _run_pipeline(
+                    requirement_file=req_file,
+                    run_id="test-run",
+                    mode="replay",
+                    approve="auto",
+                    baseline_dir=baseline_dir,
+                    skip_build=True,
+                    cost_cap=3.0,
+                    fixtures_dir=fixtures_dir,
+                    workspaces_dir=workspaces_dir,
+                )
+
+                assert exit_code == 1  # pipeline error exit code
+                mock_write_diff.assert_called_once()
