@@ -48,8 +48,8 @@ class TestAgent(Agent):
 
 @pytest.fixture
 def test_prompt_file():
-    """Create a test prompt file."""
-    prompts_dir = Path(__file__).parent.parent / "prompts"
+    """Create a test prompt file in the orchestrator package prompts directory."""
+    prompts_dir = Path(__file__).parent.parent / "orchestrator" / "prompts"
     prompts_dir.mkdir(exist_ok=True)
     prompt_file = prompts_dir / "test.v1.md"
     prompt_file.write_text("You are a test agent. Return JSON with message and value.")

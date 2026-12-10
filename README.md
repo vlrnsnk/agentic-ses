@@ -227,15 +227,15 @@ All four cases produce the expected audit trail with every decision type appeari
 ### Install (Replay Mode — No API Key Needed)
 ```bash
 cd /path/to/agentic-ses
-python -m venv .venv
+python3.11 -m venv .venv
 source .venv/bin/activate
-pip install -e .
+pip install -e ".[dev]"
 # Or: pip install pydantic pytest pytest-asyncio ruff anthropic httpx
 ```
 
 ### Run Tests
 ```bash
-pytest -q
+python -m pytest -q
 ```
 
 ### Replay Each Scenario (Zero Cost, Zero Network — Works From a Clean Clone)
@@ -246,7 +246,7 @@ pytest -q
 # 0. Clone and set up (run once)
 git clone <repo-url> agentic-ses
 cd agentic-ses
-python3 -m venv .venv
+python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 ```
@@ -326,7 +326,7 @@ python -m orchestrator metrics greenfield-replay
 - **No network calls in tests** — `FakeClient` and mocked `subprocess` used throughout.
 - **No `.env` reads** — API key only from shell env in record/live mode.
 - **Hook tests** verify the PreToolUse blocker catches `rm -rf`, `git push --force`, `cat .env`, `curl | sh`, `sudo`.
-- **CI** runs `ruff check . && ruff format . && pytest -q` on Python 3.11.
+- **CI** runs `ruff check . && ruff format . && python -m pytest -q` on Python 3.11.
 
 ---
 

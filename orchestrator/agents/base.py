@@ -2,7 +2,7 @@
 
 import hashlib
 from abc import ABC, abstractmethod
-from pathlib import Path
+from importlib.resources import files
 from typing import TypeVar
 
 from pydantic import BaseModel
@@ -16,11 +16,8 @@ T = TypeVar("T", bound=BaseModel)
 
 
 def _load_prompt(prompt_file: str) -> str:
-    """Load a prompt from the prompts directory (project root / prompts)."""
-    # Go up to project root: orchestrator/agents -> orchestrator -> project root
-    project_root = Path(__file__).parent.parent.parent
-    prompt_path = project_root / "prompts" / prompt_file
-    return prompt_path.read_text(encoding="utf-8")
+    """Load a prompt from the prompts package data."""
+    return files("orchestrator").joinpath("prompts", prompt_file).read_text(encoding="utf-8")
 
 
 class Agent(ABC):
