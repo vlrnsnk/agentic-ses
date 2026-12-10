@@ -1,0 +1,7 @@
+{
+  "reason": "retries exhausted: tests (exit gate: Tests failed: STDOUT:\n[ERROR] Tests run: 17, Failures: 0, Errors: 17, Skipped: 0, Time elapsed: 0.583 s <<< FAILURE! -- in com.example.shortener.LinkServiceTest\n[ERROR] com.example.shortener.LinkServiceTest.analytics_unknown_throwsNotFound -- Time elapsed: 0.365 s <<< ERROR!\norg.mockito.exceptions.base.MockitoException: \n\nMockito cannot mock this class: class com.example.shortener.repository.LinkRepository.\n\nIf you're not sure why you're getting this error, please open an issue on GitHub.\n\n\nJava              )",
+  "node": "tests",
+  "ts": "2026-12-10T02:58:36.934468+00:00",
+  "tokens": 0,
+  "cost_usd": 0.0
+}

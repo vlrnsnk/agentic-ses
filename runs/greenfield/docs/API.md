@@ -1,170 +1,200 @@
-# URL Shortener Prototype API
+# URL Shortener API
 
 ## Overview
 
-The URL Shortener Prototype is a public, unauthenticated API for creating short links, redirecting short links to their original URLs while counting clicks, and reading per-link analytics.
+The URL Shortener API is a public, unauthenticated prototype service that converts long URLs into short, 7-character codes and redirects visitors to the original URL. Click analytics (timestamp and User-Agent only) are recorded for each redirect.
 
-- Base URL (local): `http://localhost:8080`
-- Full specification: `design/openapi.yaml` (OpenAPI 3.1.0)
-- Version: 0.1.0
+> **Note:** Storage is in-memory. All data is lost when the service restarts. See the README for limitations.
+
+**Base URL:** `http://localhost:8080`
 
 ## Authentication
 
-None. All endpoints are public.
+None. All endpoints are publicly accessible.
 
 ## Rate Limiting
 
-Not implemented in this prototype.
+No rate limiting is currently implemented.
+
+## Short Code Format
+
+- Exactly 7 characters
+- Case-sensitive alphanumeric (`A-Z`, `a-z`, `0-9`)
+- System-generated only; custom aliases are not supported
+- Each create request always generates a new code (no deduplication)
 
 ## Endpoints
 
-### 1. Create a short link
+### 1. Create a Short Link
 
 `POST /api/links`
 
-Request body (`CreateLinkRequest`):
+Creates a short link for a long URL.
 
-| Field   | Type   | Required | Constraints                          |
-|---------|--------|----------|--------------------------------------|
-| longUrl | string | yes      | Absolute http or https URL, max 2048 chars |
+**Request body**
 
-No additional properties are accepted.
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `longUrl` | string | yes | Absolute `http` or `https` URL |
 
-Example request:
+No additional properties are permitted.
+
+**Example request**
 
 ```bash
 curl -X POST http://localhost:8080/api/links \
-  -H 'Content-Type: application/json' \
-  -d '{"longUrl": "https://example.com/some/very/long/path"}'
+ -H 'Content-Type: application/json' \
+ -d '{"longUrl": "https://example.com/some/very/long/path?query=1"}'
 ```
 
-Example response (`201 Created`, `LinkResponse`):
+**Example response: `201 Created`**
 
 ```json
 {
-  "code": "aB3xK9p",
-  "shortUrl": "http://localhost:8080/aB3xK9p",
-  "longUrl": "https://example.com/some/very/long/path",
-  "createdAt": "2024-05-01T12:00:00Z"
+ "code": "aB3xY9z",
+ "longUrl": "https://example.com/some/very/long/path?query=1",
+ "shortUrl": "http://localhost:8080/aB3xY9z",
+ "createdAt": "2024-05-01T12:00:00Z"
 }
 ```
 
-Errors: `400` for malformed input or invalid URL (`ErrorResponse`).
+**Error: `400 Bad Request`** (invalid or non-http(s) URL)
 
-### 2. Redirect a short link
+```json
+{
+ "status": 400,
+ "message": "longUrl must be a valid absolute http or https URL"
+}
+```
+
+---
+
+### 2. Redirect a Short Code
 
 `GET /{code}`
 
-- `code`: 7 characters, matching `^[A-Za-z0-9]{7}$`.
-- Records a click for the link.
+Redirects to the original long URL with HTTP 302. A click is recorded synchronously before the response is returned.
 
-Example request:
+**Path parameter**
+
+| Name | Pattern | Description |
+|------|---------|-------------|
+| `code` | `^[A-Za-z0-9]{7}$` | Short code |
+
+**Example request**
 
 ```bash
-curl -i http://localhost:8080/aB3xK9p
+curl -i http://localhost:8080/aB3xY9z
 ```
 
-Example response (`302 Found`):
+**Example response: `302 Found`**
 
 ```
 HTTP/1.1 302 Found
-Location: https://example.com/some/very/long/path
+Location: https://example.com/some/very/long/path?query=1
 ```
 
-Errors: `400` for malformed code, `404` for unknown code (`ErrorResponse`).
+**Error: `404 Not Found`** (unknown code)
 
-### 3. Get link analytics
+```json
+{
+ "status": 404,
+ "message": "Short code not found"
+}
+```
+
+---
+
+### 3. Get Link Analytics
 
 `GET /api/links/{code}/analytics`
 
-- `code`: 7 characters, matching `^[A-Za-z0-9]{7}$`.
+Returns the total click count and up to the last 10 clicks, most recent first. Each click includes only a timestamp and User-Agent; IP addresses are never stored.
 
-Example request:
+**Path parameter**
+
+| Name | Pattern | Description |
+|------|---------|-------------|
+| `code` | `^[A-Za-z0-9]{7}$` | Short code |
+
+**Example request**
 
 ```bash
-curl http://localhost:8080/api/links/aB3xK9p/analytics
+curl http://localhost:8080/api/links/aB3xY9z/analytics
 ```
 
-Example response (`200 OK`, `AnalyticsResponse`):
+**Example response: `200 OK`**
 
 ```json
 {
-  "code": "aB3xK9p",
-  "longUrl": "https://example.com/some/very/long/path",
-  "totalClicks": 42,
-  "recentClicks": [
-    {
-      "timestamp": "2024-05-01T12:05:00Z",
-      "userAgent": "Mozilla/5.0"
-    },
-    {
-      "timestamp": "2024-05-01T12:04:10Z",
-      "userAgent": null
-    }
-  ]
+ "code": "aB3xY9z",
+ "totalClicks": 3,
+ "recentClicks": [
+ {
+ "timestamp": "2024-05-01T12:05:10Z",
+ "userAgent": "Mozilla/5.0"
+ },
+ {
+ "timestamp": "2024-05-01T12:03:44Z",
+ "userAgent": null
+ }
+ ]
 }
 ```
 
-`recentClicks` contains up to the last 10 clicks, most recent first. `totalClicks` is the all-time count.
+**Error: `404 Not Found`** (unknown code)
 
-Errors: `400` for malformed code, `404` for unknown code (`ErrorResponse`).
+```json
+{
+ "status": 404,
+ "message": "Short code not found"
+}
+```
+
+---
 
 ## Schemas
 
-### LinkResponse
+### CreateLinkRequest
+| Field | Type | Constraints |
+|-------|------|-------------|
+| `longUrl` | string (uri) | Required; pattern `^https?://.+` |
 
-| Field     | Type            | Notes                     |
-|-----------|-----------------|---------------------------|
-| code      | string          | 7 alphanumeric characters |
-| shortUrl  | string (uri)    | Full short URL            |
-| longUrl   | string (uri)    | Original URL              |
-| createdAt | string (date-time) | ISO 8601 timestamp     |
+### ShortLink
+| Field | Type | Description |
+|-------|------|-------------|
+| `code` | string | 7-char alphanumeric code |
+| `longUrl` | string (uri) | Original URL |
+| `shortUrl` | string (uri) | Full short URL |
+| `createdAt` | string (date-time) | ISO-8601 creation time |
 
-### AnalyticsResponse
+### Click
+| Field | Type | Description |
+|-------|------|-------------|
+| `timestamp` | string (date-time) | Time of the click |
+| `userAgent` | string \| null | User-Agent header, if present |
 
-| Field        | Type                 | Notes                              |
-|--------------|----------------------|------------------------------------|
-| code         | string               | 7 alphanumeric characters          |
-| longUrl      | string (uri)         | Original URL                       |
-| totalClicks  | integer (int64, >= 0)| All-time click count               |
-| recentClicks | array of ClickEvent  | Max 10 items, most recent first    |
-
-### ClickEvent
-
-| Field     | Type               | Notes                       |
-|-----------|--------------------|-----------------------------|
-| timestamp | string (date-time) | Time of the click           |
-| userAgent | string, nullable   | Client User-Agent, if sent  |
+### LinkAnalytics
+| Field | Type | Description |
+|-------|------|-------------|
+| `code` | string | Short code |
+| `totalClicks` | integer (int64) | Total clicks, minimum 0 |
+| `recentClicks` | array of Click | Max 10 items, most recent first |
 
 ### ErrorResponse
+| Field | Type | Description |
+|-------|------|-------------|
+| `status` | integer | HTTP status code |
+| `message` | string | Human-readable error message |
 
-| Field   | Type    | Notes                          |
-|---------|---------|--------------------------------|
-| status  | integer | HTTP status code               |
-| error   | string  | Error category                 |
-| message | string  | Human-readable description     |
+## Error Codes Summary
 
-## Error Codes
+| Status | Meaning | Endpoints |
+|--------|---------|-----------|
+| 302 | Redirect to long URL | `GET /{code}` |
+| 201 | Short link created | `POST /api/links` |
+| 200 | Analytics returned | `GET /api/links/{code}/analytics` |
+| 400 | Invalid long URL | `POST /api/links` |
+| 404 | Unknown short code | `GET /{code}`, `GET /api/links/{code}/analytics` |
+| 500 | Unexpected server error | Any |
 
-| Status | Meaning                                          | Endpoints                         |
-|--------|--------------------------------------------------|-----------------------------------|
-| 400    | Malformed input, invalid URL, or malformed code  | POST /api/links, GET /{code}, GET analytics |
-| 404    | Unknown short code                               | GET /{code}, GET analytics        |
-
-Example error response:
-
-```json
-{
-  "status": 404,
-  "error": "Not Found",
-  "message": "Short code not found: aB3xK9p"
-}
-```
-
-## Prototype Limitations
-
-- Storage is in-memory only; data is lost on restart.
-- No authentication or authorization.
-- No data retention policy.
-- No rate limiting.
-- Client IP addresses are neither logged nor persisted.

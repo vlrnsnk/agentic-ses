@@ -1,36 +1,31 @@
 # Data Model
 
-## Entities
+## Entity: ShortLink
+- `code` (String, 7 chars, [A-Za-z0-9], primary key, system-generated with secure randomness, unique)
+- `longUrl` (String, absolute http/https URL, required)
+- `createdAt` (Instant, required)
+- Relationships: one ShortLink has one LinkStats (1:1).
 
-### ShortLink
-- `code` (String, 7 chars, [A-Za-z0-9], case-sensitive, unique, primary key)
-- `longUrl` (String, absolute http/https URL, max 2048 chars)
-- `createdAt` (Instant, UTC)
-- `totalClicks` (long, non-negative, monotonically increasing, updated atomically)
-- `recentClicks` (bounded deque of ClickEvent, capacity 10, newest retained)
+## Entity: LinkStats
+- `code` (String, foreign key to ShortLink.code, primary key)
+- `totalClicks` (long, >= 0, incremented atomically for every click, never trimmed)
+- `recentClicks` (bounded deque/ring buffer of Click, max size 10, most recent retained)
+- Concurrency: updates must be thread-safe (e.g., AtomicLong for totalClicks; synchronized or lock-guarded ring buffer for recentClicks, or a single per-link lock).
 
-### ClickEvent
-- `timestamp` (Instant, UTC)
-- `userAgent` (String, nullable, as sent by client)
+## Value Object: Click
+- `timestamp` (Instant, required)
+- `userAgent` (String, nullable; raw User-Agent header, may be absent)
+- IP addresses are never stored.
 
-No IP addresses or other identifiers are stored.
+## Storage (prototype)
+- In-memory `ConcurrentHashMap<String, ShortLink>` and `ConcurrentHashMap<String, LinkStats>` behind repository interfaces:
+ - `LinkRepository`: save(ShortLink), findByCode(String), existsByCode(String)
+ - `LinkStatsRepository`: findByCode(String), recordClick(String code, Click click) (atomic total increment and bounded window append), create(String code)
+- Repository interfaces are the only storage contract used by services; a future database implementation replaces the implementations only.
 
-## Relationships
-- ShortLink 1 -- 0..* ClickEvent (only the last 10 retained; total count kept separately)
+## Code Generation
+- 7 characters drawn from 62-char alphabet using SecureRandom.
+- On collision (existsByCode true), regenerate; bounded retry with failure raised if exhausted.
 
-## Repository Interface
-- `ShortLinkRepository`
-  - `save(ShortLink)` / `findByCode(String) : Optional<ShortLink>`
-  - `existsByCode(String) : boolean` (used for collision retry)
-  - `recordClick(String code, ClickEvent event) : Optional<ShortLink>` (atomic increment and window update)
-- In-memory implementation uses `ConcurrentHashMap<String, ShortLink>`; per-link click updates are synchronized on the entity or use a lock-free structure guarding the deque.
-
-## Invariants
-- `totalClicks` >= size of `recentClicks`
-- `recentClicks.size()` <= 10
-- Codes are never reused within process lifetime.
-- Code generation uses SecureRandom; collisions are retried until unique.
-
-## Notes for Future Database
-- Do not rely on object identity or map ordering; `recentClicks` ordering must be expressed by timestamp/sequence column.
-- Click writes may be moved to an async or batched path later.
+## Retention
+- No link expiration or eviction in this version; memory growth is unbounded (documented risk).

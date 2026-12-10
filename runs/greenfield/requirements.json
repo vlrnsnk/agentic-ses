@@ -1,26 +1,27 @@
 {
-  "problem": "Build a public, unauthenticated REST API (Java 17, Spring Boot, Maven) for a URL shortener prototype that lets a client create a short link for a long URL, redirects short codes to the original URL with HTTP 302 while counting every click, and exposes per-link analytics consisting of total click count and the last 10 clicks (timestamp and user agent only). Storage is in-memory behind a repository interface so it can later be replaced by a database. Codes are system-generated, 7-character, case-sensitive alphanumeric, and every create request yields a new code with no deduplication.",
+  "problem": "Build a public, unauthenticated REST API (Java 17, Spring Boot, Maven) for a URL shortener prototype with in-memory storage behind a repository interface. The API must: (1) create a short link for a given long URL, returning a system-generated 7-character case-sensitive alphanumeric code on every request (no deduplication, no custom aliases); (2) redirect a short code to its long URL using HTTP 302 so every click is observable and counted; (3) expose per-link analytics consisting of the total click count plus the last 10 clicks, each recording timestamp and user agent only.",
   "assumptions": [
-    "The API is fully public; any caller may create links, follow redirects, and read analytics for any code.",
-    "Short codes are generated randomly from [A-Za-z0-9] with length 7 and are unique within the in-memory store, with collisions retried until a unique code is produced.",
-    "Each click is recorded synchronously before or as part of the redirect response so every click is counted.",
-    "Only the last 10 clicks are retained in the analytics view; older click events may be discarded, while the total count keeps increasing.",
-    "Only timestamp and user agent are stored per click; IP addresses and other identifiers are never persisted or logged.",
-    "The long URL is validated as an absolute http or https URL before a short code is created.",
-    "Data is lost on process restart, which is acceptable for the prototype.",
-    "Concurrent requests are expected at prototype volume; thread-safe in-memory structures are sufficient.",
-    "Unknown short codes result in a 404 response; malformed input results in a 400 response."
+    "No authentication or API keys; all endpoints are publicly accessible.",
+    "No ownership or multi-tenancy; anyone can read analytics for any code.",
+    "Prototype scale only; no caching layer and no latency targets.",
+    "Storage is in-memory and is lost on restart; persistence is deferred to a future database-backed repository implementation.",
+    "Short codes are generated uniquely by the system; collisions are prevented by the generator/store, not by deduplicating long URLs.",
+    "Only the last 10 clicks are retained per link for analytics; the total click count is retained for all clicks.",
+    "Click recording happens synchronously as part of handling the redirect request.",
+    "Input long URLs are syntactically valid absolute http/https URLs; invalid input is rejected with a client error.",
+    "Expiration, deletion, and disabling of links are out of scope and will be added in a later brownfield change.",
+    "IP addresses are never stored; only timestamp and user agent are recorded per click.",
+    "Unknown short codes return a not-found response; no custom error page is required."
   ],
   "open_questions": [],
   "risks": [
-    "Unbounded growth of the in-memory store: no expiry, deletion, or retention limit means memory use grows with every created link and click, which could exhaust heap under sustained use.",
-    "Abuse risk from a public, unauthenticated API: anyone can create unlimited links, enabling spam, phishing redirects, or resource exhaustion; no rate limiting is in scope.",
-    "Open redirect / malicious destination risk: the service will redirect to any valid http/https URL without vetting, so it can be used to disguise malicious sites.",
-    "Privacy exposure: anyone can read analytics for any code, and user agent strings combined with timestamps may still be considered personal data in some jurisdictions; no retention policy is defined.",
-    "Short code collision and enumeration: random 7-character codes are unique-checked but are guessable at scale, allowing enumeration of all links and their analytics.",
-    "Concurrency correctness: in-memory click counting and last-10 windows must be thread-safe to avoid lost updates or inconsistent counts under concurrent redirects.",
-    "Data loss on restart: all links and analytics vanish on process restart, which may surprise users even though it is documented as a prototype limitation.",
-    "Reduced redirect performance is not a concern at prototype scale, but synchronous click recording on the redirect path couples redirect latency to analytics write cost, which will need revisiting when a database is introduced.",
-    "Repository abstraction leakage: in-memory assumptions (such as object identity or ordering) may not translate directly to a future database implementation."
+    "Data loss on restart and unbounded memory growth because the prototype has no retention policy or eviction for links and click totals.",
+    "Privacy exposure: user agent strings and timestamps are stored and publicly readable via the analytics endpoint without access control.",
+    "Abuse risk: a public, unauthenticated create endpoint can be used to generate large numbers of links, enabling spam, phishing, or open-redirect misuse.",
+    "Open redirect risk: redirecting to arbitrary user-supplied URLs may be exploited for phishing unless URL validation (scheme allowlist) is enforced.",
+    "Concurrency risk: click counting and the last-10 click window must be thread-safe under concurrent redirects to avoid lost updates or incorrect counts.",
+    "Short code collision/guessability risk: 7-character codes from a 62-character alphabet provide about 3.5 trillion combinations, but sequential or predictable generation would make enumeration of links feasible; generation should be random.",
+    "302 responses increase server load compared with 301 because browsers and intermediaries will not cache redirects, which is accepted as a trade-off for accurate click counting.",
+    "Repository interface must be designed so that swapping in a database does not require changes to the controller or service layers, otherwise the later migration becomes costly."
   ]
 }
