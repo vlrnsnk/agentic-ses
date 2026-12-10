@@ -37,4 +37,4 @@ Validation strategy:
 
 ## Cost
 
-Real spend of the agents was about **<FILL: console total>**.
+Real spend of the agents was about **<$1.97>**.
