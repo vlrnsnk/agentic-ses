@@ -325,6 +325,20 @@ class Engine:
                 if exception_cost > 0:
                     self._state.cost_usd += exception_cost
 
+                # Check if exception is non-retryable (retryable == False)
+                if getattr(e, "retryable", True) is False:
+                    # Non-retryable error - trigger safe_stop immediately, no retry
+                    if commit_state:
+                        await self._trigger_safe_stop(
+                            f"non-retryable error: {e}",
+                            node_id,
+                            tokens=exception_tokens,
+                            cost_usd=exception_cost,
+                        )
+                        node_state.status = Status.FAILED
+                        await self._save_state()
+                    return False, None, None
+
                 # Check if we can retry
                 if local_attempts < spec.max_retries:
                     local_attempts += 1

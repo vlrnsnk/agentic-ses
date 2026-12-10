@@ -40,6 +40,9 @@ class AuditLog:
     def verify(self) -> bool
 # record fields: ts, run_id, node, agent, model, input_hash, output_hash, tokens, cost_usd, decision, detail, prev_hash, hash
 # decisions: started, passed, gate_failed, retry, rollback, safe_stop, approval_requested, approved, rejected, paused, replan, done
+# non-retryable LLM errors (BadRequestError, AuthenticationError, PermissionDeniedError, NotFoundError)
+# are wrapped in NonRetryableLLMError (retryable=False) and trigger immediate safe_stop with
+# detail="non-retryable error: <message>", no retries, rollback if mutating node
 
 # orchestrator/state.py
 class NodeState(BaseModel): status: Status = Status.PENDING; attempts: int = 0; inputs: dict[str, str] = {}  # artifact path -> sha used
@@ -97,6 +100,17 @@ class Engine:
 class LLMResponse(BaseModel): text: str; input_tokens: int; output_tokens: int; cost_usd: float; stop_reason: str = ""
 class LLMClient(Protocol):
     def complete(self, *, system: str, user: str, model: str, max_tokens: int = 16000, thinking: bool = False) -> LLMResponse: ...
+
+# orchestrator/llm/anthropic_client.py
+class NonRetryableLLMError(Exception):
+    """Raised when an LLM API error is non-retryable (4xx except 429).
+
+    Attributes:
+        message: Human-readable error message.
+        status: HTTP status code.
+        retryable: Always False for this exception.
+    """
+    def __init__(self, message: str, status: int) -> None: ...
 
 # orchestrator/agents/analysis.py
 class AnalysisOutput(BaseModel):
