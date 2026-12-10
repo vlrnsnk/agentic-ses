@@ -1,14 +1,14 @@
 # Greenfield Scenario Run Notes
 
 ## Summary
-Final run passed all nodes with 0 retries, `mvn test` passed.
+Final run passed all nodes with 0 retries, `mvn test` passed (38 tests: 20 unit in `LinkServiceTest`, 18 integration in `LinkControllerIntegrationTest`) on JDK 17.
 
 ## Model Configuration
 - **Implement and tests**: Sonnet 5.5 (`claude-sonnet-5-5`)
 - **Everything else**: Haiku 5.5 (`claude-haiku-5-5`)
 
 ## Cost
-Total cost of the final run: **$0.166**
+Total cost of the final run: **$0.1471** (from `runs/greenfield/metrics.md`)
 
 ## Earlier Failures and Remediations
 

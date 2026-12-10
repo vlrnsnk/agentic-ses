@@ -142,15 +142,15 @@ stateDiagram-v2
 
 | Scenario | Requirement | Status | Evidence |
 |----------|-------------|--------|----------|
-| **Greenfield** | "Build a URL shortener REST API: create short link, redirect, click analytics per link." | **Green ✓** — All 8 nodes passed, 0 retries, `mvn test` passed (54 tests) | [`runs/greenfield/`](../runs/greenfield/) — `audit.jsonl`, `metrics.md`, source under `src/` |
-| **Brownfield** | Baseline = greenfield source. "Add link expiry and per-IP rate limiting." | **Partial** — Pipeline caught regression via test gate, rolled back, 4 retries exhausted, safe-stopped. Analysis agent correctly identified impacted files, shared test client IP collision, need for injectable Clock, X-Forwarded-For handling. | [`runs/brownfield/`](../runs/brownfield/) — `audit.jsonl` (4 retries + safe-stop), [`docs/BROWNFIELD_NOTES.md`](../docs/BROWNFIELD_NOTES.md) |
+| **Greenfield** | "Build a URL shortener REST API: create short link, redirect, click analytics per link." | **Green ✓** — All 8 nodes passed, 0 retries, `mvn test` passed (38 tests: 20 unit in `LinkServiceTest`, 18 integration in `LinkControllerIntegrationTest`) on JDK 17 | [`runs/greenfield/`](../runs/greenfield/) — `audit.jsonl`, `metrics.md`, source under `src/` |
+| **Brownfield** | Baseline = copy of an earlier recorded greenfield run that had 54 passing tests (kept as stable starting point; `scenarios/brownfield/baseline`). Final greenfield in `runs/greenfield` is a later re-record with different generated classes. "Add link expiry and per-IP rate limiting." | **Partial** — Pipeline caught regression via test gate, rolled back, 4 retries exhausted, safe-stopped. Analysis agent correctly identified impacted files, shared test client IP collision, need for injectable Clock, X-Forwarded-For handling. | [`runs/brownfield/`](../runs/brownfield/) — `audit.jsonl` (4 retries + safe-stop), [`docs/BROWNFIELD_NOTES.md`](../docs/BROWNFIELD_NOTES.md) |
 | **Ambiguous** | "Make links safer." | **Pause → Resume ✓** — First run paused at `requirements` with 7 open questions. `clarifications.json` provided (block malware domains, no auth changes). Second run resumed and completed all nodes. | [`runs/ambiguous/phase1-paused/`](../runs/ambiguous/phase1-paused/), [`runs/ambiguous/phase2-resumed/`](../runs/ambiguous/phase2-resumed/) |
 
 ### Metrics Summary
 
 | Scenario | Success Rate | Retries | Rollbacks | Safe Stops | E2E (s) | Cost (USD) | Tokens |
 |----------|--------------|---------|-----------|------------|---------|------------|--------|
-| Greenfield | 100% | 0 | 0 | 0 | 86.7 | $0.166 | 60,276 |
+| Greenfield | 100.0% | 0 | 0 | 0 | 76.3 | $0.1471 | 56,341 |
 | Brownfield | 0%* | 4 | 4 | 1 | ~170 | ~$0.417 | ~83,000 |
 | Ambiguous (phase 2) | 100% | 0 | 0 | 0 | ~42 | $0.042 | 24,130 |
 
@@ -240,7 +240,7 @@ python -m pytest -q
 
 ### Replay Each Scenario (Zero Cost, Zero Network — Works From a Clean Clone)
 
-**Prerequisites**: Python 3.11+, `venv`, no API key, no Maven needed (`--skip-build`).
+**Prerequisites**: Python 3.11+, `venv`, no API key.
 
 ```bash
 # 0. Clone and set up (run once)
@@ -251,17 +251,19 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-#### Greenfield — 100% success, cost shown is the recorded cost
+#### Greenfield — 100% success, recorded with build ON (needs JDK 17 + Maven)
 ```bash
 python -m orchestrator run \
   --requirement scenarios/greenfield/requirement.md \
   --run-id greenfield-replay \
   --mode replay \
   --approve auto \
-  --skip-build \
   --cost-cap 3.0
 ```
-**Expected**: All 8 nodes pass, 0 retries, 0 rollbacks. Metrics table shows ~100% success rate, cost ~$0.166, tokens ~60k.
+**Expected**: All 8 nodes pass, 0 retries, 0 rollbacks. Metrics table shows 100.0% success rate, cost $0.1471, tokens 56,341.
+**Note**: This replay was recorded **with the build on**, so it needs JDK 17 and Maven installed.
+On macOS: `brew install openjdk@17 maven`, then `export JAVA_HOME=$(/usr/libexec/java_home -v 17)`.
+To replay without Java/Maven, add `--skip-build` (but the original recording had it enabled).
 
 #### Brownfield — Partial (demonstrates safety mechanisms)
 ```bash
@@ -281,13 +283,14 @@ python -m orchestrator run \
 # Phase 1: pauses at requirements with 7 open questions
 python -m orchestrator run \
   --requirement scenarios/ambiguous/requirement.md \
-  --run-id ambiguous-phase1 \
+  --run-id replay-amb \
   --mode replay \
   --approve auto \
   --skip-build \
   --cost-cap 3.0
 ```
 **Expected**: Run pauses at `requirements` node (status `AWAITING_APPROVAL`). Workspace contains `requirement.md` and `clarifications.json` (auto-copied from scenario directory). Console prints: `using clarifications: scenarios/ambiguous/clarifications.json`.
+**Note**: This replay was recorded **with `--skip-build`** (no Java needed).
 
 ```bash
 # Phase 2: resume — clarifications.json is auto-copied from the requirement directory
@@ -307,7 +310,7 @@ python -m orchestrator run \
 
 Replay uses `--skip-build` (no Java or Maven required). To also compile and test the generated application:
 
-- Use **JDK 17 to 21** (JDK 25+ breaks Mockito's bundled Byte Buddy).
+- Use **JDK 17 to 21** (JDK 25+ breaks Mockito's bundled Byte Buddy — a re-record under JDK 27 failed, evidence in `runs/failure-real-2/greenfield-rerecord-mockito`).
 - Run the same commands **without `--skip-build`**.
 - Maven must be installed and on `PATH`.
 
@@ -385,9 +388,11 @@ The goal was a **deterministic orchestration engine** for LLM-driven SDLC, not a
 4. **Non-determinism** — Fixtures freeze one sample; a different record run produces different code.
 5. **400 errors burn retries** — No distinction between retryable (transient) and non-retryable (bad request) API errors.
 6. **Open redirect** — Inherent to the shortener demo; accepted risk.
-7. **Replay fixtures are keyed by the full prompt text** — editing any prompt requires re-recording.
-8. **The in-app cost figure under-reports failed attempts** — the Anthropic console is the source of truth.
-9. **Greenfield and ambiguous replay is verified** — brownfield replay reproduces the recorded safe-stop only.
+7. **Test runner skips build in replay** — `--skip-build` writes `{"ok": true, "skipped": true}`. Real `mvn test` only runs in record/live mode.
+8. **Single lock for parallel writes** — Contention is low but present; fine-grained locking would complicate the audit chain.
+9. **No persistence across restarts** — The URL shortener demo uses in-memory storage. The orchestrator itself persists `RunState` and `AuditLog` to disk.
+10. **Replay must use the same flags as the recording** — Fixtures are keyed by the full prompt (model + system + user). Changing flags like `--skip-build` or `--cost-cap` changes the prompt hash, so the fixture won't match. Use the exact flags from the original run.
+11. **JDK 25+ breaks Mockito** — A re-record under JDK 27 failed because Spring Boot's bundled Byte Buddy does not support it (evidence: `runs/failure-real-2/greenfield-rerecord-mockito`).
 
 ---
 

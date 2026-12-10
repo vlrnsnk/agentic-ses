@@ -3,6 +3,8 @@
 ## Summary
 The brownfield scenario did not reach a green build. The pipeline caught regressions via the test check and rolled back, but after 4 retries with feedback the model still did not fix the failing tests, so it safe-stopped.
 
+**Baseline**: The baseline at `scenarios/brownfield/baseline` is a copy of an **earlier recorded greenfield run that had 54 passing tests**, kept as the stable starting point. The final greenfield in `runs/greenfield` is a **later re-record with different generated classes** (38 tests on JDK 17).
+
 ## Analysis Agent Findings (Correct)
 The analysis agent correctly identified:
 - **Impacted files and hazards** in the existing codebase
