@@ -359,6 +359,10 @@ class TestAnalysisAgent:
                         "src/main/java/com/example/urlshortener/controller/LinkController.java",
                         "src/main/resources/application.properties",
                     ],
+                    "new_files": [
+                        "src/main/java/com/example/urlshortener/model/ExpiryPolicy.java",
+                        "src/main/java/com/example/urlshortener/service/RateLimiter.java",
+                    ],
                     "impacted_apis": [
                         "POST /shorten",
                         "GET /{code}",
@@ -419,7 +423,13 @@ class TestAnalysisAgent:
             (workdir / "requirement.md").write_text("Add feature X")
 
             empty_output = json.dumps(
-                {"impacted_files": [], "impacted_apis": [], "data_flows": [], "risks": []}
+                {
+                    "impacted_files": [],
+                    "new_files": [],
+                    "impacted_apis": [],
+                    "data_flows": [],
+                    "risks": [],
+                }
             )
             llm = FakeClient([empty_output])
 
@@ -446,6 +456,7 @@ class TestAnalysisAgent:
             fake_output = json.dumps(
                 {
                     "impacted_files": ["src/main/java/com/example/App.java"],
+                    "new_files": [],
                     "impacted_apis": [],
                     "data_flows": [],
                     "risks": [],
@@ -476,7 +487,13 @@ class TestAnalysisAgent:
 
             # Capture the prompt to verify file limit
             empty_output = json.dumps(
-                {"impacted_files": [], "impacted_apis": [], "data_flows": [], "risks": []}
+                {
+                    "impacted_files": [],
+                    "new_files": [],
+                    "impacted_apis": [],
+                    "data_flows": [],
+                    "risks": [],
+                }
             )
             llm = FakeClient([empty_output])
             ctx = _make_context(workdir, llm, "analysis")
@@ -505,6 +522,7 @@ class TestAnalysisAgent:
             fake_output = json.dumps(
                 {
                     "impacted_files": [],
+                    "new_files": [],
                     "impacted_apis": [],
                     "data_flows": [],
                     "risks": [],
@@ -538,6 +556,7 @@ class TestAnalysisAgent:
             fake_output = json.dumps(
                 {
                     "impacted_files": [],
+                    "new_files": [],
                     "impacted_apis": [],
                     "data_flows": [],
                     "risks": [],
@@ -561,12 +580,14 @@ class TestAnalysisOutputModel:
         """AnalysisOutput model should validate correctly."""
         data = {
             "impacted_files": ["file1.java", "file2.java"],
+            "new_files": ["new_file.java"],
             "impacted_apis": ["GET /api"],
             "data_flows": ["flow1"],
             "risks": ["risk1"],
         }
         output = AnalysisOutput(**data)
         assert len(output.impacted_files) == 2
+        assert len(output.new_files) == 1
         assert len(output.impacted_apis) == 1
         assert len(output.data_flows) == 1
         assert len(output.risks) == 1
@@ -575,6 +596,7 @@ class TestAnalysisOutputModel:
         """AnalysisOutput defaults to empty lists."""
         output = AnalysisOutput()
         assert output.impacted_files == []
+        assert output.new_files == []
         assert output.impacted_apis == []
         assert output.data_flows == []
         assert output.risks == []

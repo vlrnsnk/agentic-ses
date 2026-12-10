@@ -17,7 +17,8 @@ T = TypeVar("T", bound=BaseModel)
 class AnalysisOutput(BaseModel):
     """Structured output for the analysis agent."""
 
-    impacted_files: list[str] = []
+    impacted_files: list[str] = []  # EXISTING files that will be modified (must exist in workspace)
+    new_files: list[str] = []  # Files that do not exist yet and will be created
     impacted_apis: list[str] = []
     data_flows: list[str] = []
     risks: list[str] = []

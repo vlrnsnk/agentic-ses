@@ -98,6 +98,14 @@ class LLMResponse(BaseModel): text: str; input_tokens: int; output_tokens: int; 
 class LLMClient(Protocol):
     def complete(self, *, system: str, user: str, model: str, max_tokens: int = 16000, thinking: bool = False) -> LLMResponse: ...
 
+# orchestrator/agents/analysis.py
+class AnalysisOutput(BaseModel):
+    impacted_files: list[str] = []      # EXISTING files that will be modified (must exist in workspace)
+    new_files: list[str] = []           # Files that do not exist yet and will be created
+    impacted_apis: list[str] = []
+    data_flows: list[str] = []
+    risks: list[str] = []
+
 # orchestrator/agents/base.py
 class Agent:
     name: str; prompt_file: str; output_model: type[BaseModel]; model: str

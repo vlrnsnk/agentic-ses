@@ -49,9 +49,9 @@ class Workspace:
             check=True,
             capture_output=True,
         )
-        # Create .gitignore with logs/ directory
+        # Create .gitignore with logs/ and target/ directories (build outputs)
         gitignore_path = self.root / ".gitignore"
-        gitignore_path.write_text("logs/\n")
+        gitignore_path.write_text("logs/\ntarget/\n")
         # Create initial commit with all existing files (including baseline if copied before init)
         subprocess.run(
             ["git", "add", "-A"],

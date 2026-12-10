@@ -103,7 +103,12 @@ def _no_high_findings(ctx: RunContext, arg: str) -> GateResult:
 
 
 def _analysis_valid(ctx: RunContext, arg: str) -> GateResult:
-    """Check if analysis.json lists at least 1 impacted file and all paths exist."""
+    """Check if analysis.json lists at least 1 impacted file and all paths exist.
+
+    - impacted_files: must be non-empty and every path must exist in the workspace
+    - new_files: must not already exist in the workspace (fail naming clashes)
+      Missing "new_files" key counts as empty list.
+    """
     path = ctx.workdir / arg
     if not path.exists():
         return GateResult(ok=False, reason=f"Analysis file not found: {arg}")
@@ -128,9 +133,26 @@ def _analysis_valid(ctx: RunContext, arg: str) -> GateResult:
             reason=f"Missing impacted files in workspace: {', '.join(missing)}",
         )
 
+    # Check new_files - missing key counts as empty list
+    new_files = data.get("new_files", [])
+    clashes = []
+    for rel_path in new_files:
+        full_path = ctx.workdir / rel_path
+        if full_path.exists():
+            clashes.append(rel_path)
+
+    if clashes:
+        return GateResult(
+            ok=False,
+            reason=f"new_files paths already exist in workspace (clashes): {', '.join(clashes)}",
+        )
+
     return GateResult(
         ok=True,
-        reason=f"Analysis valid: {len(impacted_files)} impacted file(s) verified",
+        reason=(
+            f"Analysis valid: {len(impacted_files)} impacted file(s) verified, "
+            f"{len(new_files)} new file(s) verified"
+        ),
     )
 
 

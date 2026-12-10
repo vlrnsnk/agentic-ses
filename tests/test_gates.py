@@ -374,3 +374,97 @@ def test_analysis_valid_fail_invalid_json(tmp_path: Path):
     result = GATES["analysis_valid"](ctx, "analysis.json")
     assert result.ok is False
     assert "Invalid JSON" in result.reason
+
+
+def test_analysis_valid_pass_with_new_files(tmp_path: Path):
+    """analysis_valid passes when new_files don't exist in workspace."""
+    ctx = make_context(tmp_path)
+    # Create analysis.json with impacted files and new_files
+    (tmp_path / "analysis.json").write_text(
+        json.dumps(
+            {
+                "impacted_files": ["src/main/java/Existing.java"],
+                "new_files": ["src/main/java/NewClass.java", "src/test/java/NewTest.java"],
+            }
+        )
+    )
+    # Create the impacted file in workspace
+    (tmp_path / "src" / "main" / "java").mkdir(parents=True)
+    (tmp_path / "src" / "main" / "java" / "Existing.java").write_text("public class Existing {}")
+
+    result = GATES["analysis_valid"](ctx, "analysis.json")
+    assert result.ok is True
+    assert "impacted file" in result.reason.lower()
+    assert "new file" in result.reason.lower()
+
+
+def test_analysis_valid_pass_missing_new_files_key(tmp_path: Path):
+    """analysis_valid passes when new_files key is missing (counts as empty)."""
+    ctx = make_context(tmp_path)
+    # Create analysis.json without new_files key
+    (tmp_path / "analysis.json").write_text(
+        json.dumps({"impacted_files": ["src/main/java/Existing.java"]})
+    )
+    # Create the impacted file in workspace
+    (tmp_path / "src" / "main" / "java").mkdir(parents=True)
+    (tmp_path / "src" / "main" / "java" / "Existing.java").write_text("public class Existing {}")
+
+    result = GATES["analysis_valid"](ctx, "analysis.json")
+    assert result.ok is True
+    assert "impacted file" in result.reason.lower()
+    assert "0 new file" in result.reason.lower()
+
+
+def test_analysis_valid_fail_new_files_clash(tmp_path: Path):
+    """analysis_valid fails when new_files path already exists in workspace."""
+    ctx = make_context(tmp_path)
+    # Create analysis.json with new_files that already exist
+    (tmp_path / "analysis.json").write_text(
+        json.dumps(
+            {
+                "impacted_files": ["src/main/java/Existing.java"],
+                "new_files": ["src/main/java/Existing.java", "src/main/java/AlsoExists.java"],
+            }
+        )
+    )
+    # Create the files in workspace (they already exist)
+    (tmp_path / "src" / "main" / "java").mkdir(parents=True)
+    (tmp_path / "src" / "main" / "java" / "Existing.java").write_text("public class Existing {}")
+    (tmp_path / "src" / "main" / "java" / "AlsoExists.java").write_text(
+        "public class AlsoExists {}"
+    )
+
+    result = GATES["analysis_valid"](ctx, "analysis.json")
+    assert result.ok is False
+    assert "clashes" in result.reason.lower()
+    assert "Existing.java" in result.reason
+    assert "AlsoExists.java" in result.reason
+
+
+def test_analysis_valid_fail_multiple_new_files_clash(tmp_path: Path):
+    """analysis_valid fails with all clashing new_files paths listed."""
+    ctx = make_context(tmp_path)
+    (tmp_path / "analysis.json").write_text(
+        json.dumps(
+            {
+                "impacted_files": ["src/main/java/Existing.java"],
+                "new_files": [
+                    "src/main/java/A.java",
+                    "src/main/java/B.java",
+                    "src/main/java/C.java",
+                ],
+            }
+        )
+    )
+    # Only create A.java and C.java (B.java doesn't exist)
+    (tmp_path / "src" / "main" / "java").mkdir(parents=True)
+    (tmp_path / "src" / "main" / "java" / "Existing.java").write_text("public class Existing {}")
+    (tmp_path / "src" / "main" / "java" / "A.java").write_text("public class A {}")
+    (tmp_path / "src" / "main" / "java" / "C.java").write_text("public class C {}")
+
+    result = GATES["analysis_valid"](ctx, "analysis.json")
+    assert result.ok is False
+    assert "clashes" in result.reason.lower()
+    assert "A.java" in result.reason
+    assert "C.java" in result.reason
+    assert "B.java" not in result.reason  # Only clashes listed

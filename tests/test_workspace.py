@@ -20,6 +20,13 @@ def test_init_creates_git_repo():
         assert (root / ".git").exists()
         assert (root / ".git").is_dir()
 
+        # Check .gitignore exists and contains logs/ and target/
+        gitignore = root / ".gitignore"
+        assert gitignore.exists()
+        gitignore_content = gitignore.read_text()
+        assert "logs/" in gitignore_content
+        assert "target/" in gitignore_content
+
         # Check that there's at least one commit
         import subprocess
 
@@ -271,7 +278,9 @@ def test_rollback_preserves_gitignored_logs():
         assert (logs_dir / "build.log").read_text() == "build output"
         assert (logs_dir / "another.log").read_text() == "more build output"
 
-        # Verify .gitignore exists and contains logs/
+        # Verify .gitignore exists and contains logs/ and target/
         gitignore = root / ".gitignore"
         assert gitignore.exists()
-        assert "logs/" in gitignore.read_text()
+        gitignore_content = gitignore.read_text()
+        assert "logs/" in gitignore_content
+        assert "target/" in gitignore_content

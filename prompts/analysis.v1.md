@@ -10,7 +10,8 @@ You will receive:
 ## Output Format
 
 Return a JSON object with the following fields:
-- `impacted_files`: List of file paths (relative to baseline root) that would need changes
+- `impacted_files`: List of file paths (relative to baseline root) for EXISTING files that would need changes. Every path must exist in the provided file tree.
+- `new_files`: List of file paths (relative to baseline root) for files that do NOT exist yet and will be created. Planned new classes, interfaces, config files, tests, etc. belong here only — not in impacted_files.
 - `impacted_apis`: List of API endpoints (from OpenAPI if present) that would be affected
 - `data_flows`: List of data flow descriptions showing how data moves through affected components
 - `risks`: List of identified risks or concerns for implementing the requirement
