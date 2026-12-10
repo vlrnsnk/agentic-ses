@@ -399,7 +399,7 @@ The `--approve cli` flag prompts interactively at the approval gate. The ambiguo
 Non-retryable API errors (HTTP 400, 401, 403, 404) now trigger **immediate safe-stop with zero retries**. Previously the engine treated all handler exceptions as retryable, consuming `max_retries` on bad requests. Case 4 in `runs/failure-injection/` demonstrates this: a 400 from an invalid `thinking` parameter for Sonnet stops the run instantly with `safe_stop`, no rollback, no retry.
 
 ### Cost and Token Accounting — Failed Attempts Now Counted
-The metrics accumulator now sums cost and tokens from **all attempts**, including failed/retried ones. Recomputing metrics for the recorded brownfield run now shows **$0.4162 / 101,445 tokens** instead of $0.0045 / 20,895, aligning closely with the ~$0.34 reported in the Anthropic console (minor difference due to fixture recording overhead).
+The metrics accumulator now sums cost and tokens from all attempts, including failed ones. Recomputing metrics for the recorded brownfield run now shows $0.4162 / 101,445 tokens instead of $0.0045 / 20,895. The Anthropic console showed roughly $0.34 for that run, so the recomputed figure is within about 20% but not exact; the cause of the remaining difference was not investigated. The console remains the source of truth for spend.
 
 ---
 
