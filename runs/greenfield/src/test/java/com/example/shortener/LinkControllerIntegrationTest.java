@@ -1,8 +1,9 @@
 package com.example.shortener;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -31,212 +32,159 @@ class LinkControllerIntegrationTest {
  @Autowired
  private ObjectMapper objectMapper;
 
- private JsonNode createLink(String url) throws Exception {
+ private String createLink(String url) throws Exception {
  MvcResult result = mockMvc.perform(post("/api/links")
  .contentType(MediaType.APPLICATION_JSON)
  .content("{\"longUrl\":\"" + url + "\"}"))
  .andExpect(status().isCreated())
  .andReturn();
- return objectMapper.readTree(result.getResponse().getContentAsString());
+ JsonNode node = objectMapper.readTree(result.getResponse().getContentAsString());
+ return node.get("code").asText();
  }
 
  @Test
- void createValidHttpsLink() throws Exception {
+ void createLink_validHttps_returns201() throws Exception {
  mockMvc.perform(post("/api/links")
  .contentType(MediaType.APPLICATION_JSON)
  .content("{\"longUrl\":\"https://example.com/a\"}"))
  .andExpect(status().isCreated())
- .andExpect(jsonPath("$.code").value(org.hamcrest.Matchers.matchesPattern("^[A-Za-z0-9]{7}$")))
- .andExpect(jsonPath("$.longUrl").value("https://example.com/a"))
+ .andExpect(jsonPath("$.code", matchesPattern("^[A-Za-z0-9]{7}$")))
+ .andExpect(jsonPath("$.longUrl", is("https://example.com/a")))
  .andExpect(jsonPath("$.shortUrl").exists())
  .andExpect(jsonPath("$.createdAt").exists());
  }
 
  @Test
- void createValidHttpLink() throws Exception {
- createLink("http://example.com");
- }
-
- @Test
- void twoIdenticalUrlsGetDistinctCodes() throws Exception {
- JsonNode a = createLink("https://example.com/same");
- JsonNode b = createLink("https://example.com/same");
- assertNotEquals(a.get("code").asText(), b.get("code").asText());
- }
-
- @Test
- void createWithQueryAndFragmentPreservesUrl() throws Exception {
- JsonNode n = createLink("https://example.com/p?q=1#f");
- assertEquals("https://example.com/p?q=1#f", n.get("longUrl").asText());
- }
-
- @Test
- void missingLongUrlReturns400() throws Exception {
+ void createLink_validHttp_returns201() throws Exception {
  mockMvc.perform(post("/api/links")
  .contentType(MediaType.APPLICATION_JSON)
- .content("{}"))
- .andExpect(status().isBadRequest())
- .andExpect(jsonPath("$.status").value(400))
- .andExpect(jsonPath("$.error").exists())
- .andExpect(jsonPath("$.message").exists());
- }
-
- @Test
- void unknownPropertyReturns400() throws Exception {
- mockMvc.perform(post("/api/links")
- .contentType(MediaType.APPLICATION_JSON)
- .content("{\"longUrl\":\"https://a.com\",\"foo\":1}"))
- .andExpect(status().isBadRequest());
- }
-
- @ParameterizedTest
- @ValueSource(strings = {
- "ftp://example.com",
- "javascript:alert(1)",
- "/path/only",
- "http://",
- "not a url",
- "",
- "data:text/plain,hi",
- "file:///etc/passwd"
- })
- void invalidUrlsReturn400(String url) throws Exception {
- String body = objectMapper.writeValueAsString(java.util.Map.of("longUrl", url));
- mockMvc.perform(post("/api/links")
- .contentType(MediaType.APPLICATION_JSON)
- .content(body))
- .andExpect(status().isBadRequest())
- .andExpect(jsonPath("$.status").value(400));
- }
-
- @Test
- void url2049CharsReturns400() throws Exception {
- String prefix = "https://example.com/";
- String url = prefix + "a".repeat(2049 - prefix.length());
- assertEquals(2049, url.length());
- mockMvc.perform(post("/api/links")
- .contentType(MediaType.APPLICATION_JSON)
- .content("{\"longUrl\":\"" + url + "\"}"))
- .andExpect(status().isBadRequest());
- }
-
- @Test
- void url2048CharsReturns201() throws Exception {
- String prefix = "https://example.com/";
- String url = prefix + "a".repeat(2048 - prefix.length());
- assertEquals(2048, url.length());
- mockMvc.perform(post("/api/links")
- .contentType(MediaType.APPLICATION_JSON)
- .content("{\"longUrl\":\"" + url + "\"}"))
+ .content("{\"longUrl\":\"http://example.com\"}"))
  .andExpect(status().isCreated());
  }
 
  @Test
- void malformedJsonReturns400() throws Exception {
+ void createLink_sameUrlTwice_distinctCodes() throws Exception {
+ String c1 = createLink("https://example.com/dup");
+ String c2 = createLink("https://example.com/dup");
+ org.junit.jupiter.api.Assertions.assertNotEquals(c1, c2);
+ }
+
+ @Test
+ void createLink_tooLongUrl_returns400() throws Exception {
+ String url = "https://example.com/" + "a".repeat(2049);
  mockMvc.perform(post("/api/links")
  .contentType(MediaType.APPLICATION_JSON)
- .content("{\"longUrl\":"))
+ .content("{\"longUrl\":\"" + url + "\"}"))
  .andExpect(status().isBadRequest())
- .andExpect(jsonPath("$.status").value(400));
+ .andExpect(jsonPath("$.status", is(400)));
  }
 
- @Test
- void redirectReturns302WithLocation() throws Exception {
- JsonNode link = createLink("https://example.com/target?x=1");
- String code = link.get("code").asText();
- mockMvc.perform(get("/" + code))
- .andExpect(status().isFound())
- .andExpect(header().string("Location", "https://example.com/target?x=1"));
- }
-
- @Test
- void redirectIncrementsClicksAndAnalyticsShowsThem() throws Exception {
- JsonNode link = createLink("https://example.com/analytics");
- String code = link.get("code").asText();
-
- mockMvc.perform(get("/api/links/" + code + "/analytics"))
- .andExpect(status().isOk())
- .andExpect(jsonPath("$.totalClicks").value(0))
- .andExpect(jsonPath("$.recentClicks").isEmpty())
- .andExpect(jsonPath("$.code").value(code))
- .andExpect(jsonPath("$.longUrl").value("https://example.com/analytics"));
-
- mockMvc.perform(get("/" + code).header("User-Agent", "Mozilla/5.0 (test)"))
- .andExpect(status().isFound());
-
- mockMvc.perform(get("/api/links/" + code + "/analytics"))
- .andExpect(status().isOk())
- .andExpect(jsonPath("$.totalClicks").value(1))
- .andExpect(jsonPath("$.recentClicks.length()").value(1))
- .andExpect(jsonPath("$.recentClicks[0].userAgent").value("Mozilla/5.0 (test)"))
- .andExpect(jsonPath("$.recentClicks[0].timestamp").exists());
-
- // reading analytics does not record a click
- mockMvc.perform(get("/api/links/" + code + "/analytics"))
- .andExpect(jsonPath("$.totalClicks").value(1));
- }
-
- @Test
- void analyticsCapsRecentClicksAtTen() throws Exception {
- JsonNode link = createLink("https://example.com/many");
- String code = link.get("code").asText();
- for (int i = 0; i < 12; i++) {
- mockMvc.perform(get("/" + code).header("User-Agent", "ua-" + i))
- .andExpect(status().isFound());
- }
- mockMvc.perform(get("/api/links/" + code + "/analytics"))
- .andExpect(status().isOk())
- .andExpect(jsonPath("$.totalClicks").value(12))
- .andExpect(jsonPath("$.recentClicks.length()").value(10))
- .andExpect(jsonPath("$.recentClicks[0].userAgent").value("ua-11"));
- }
-
- @Test
- void unknownCodeRedirectReturns404() throws Exception {
- mockMvc.perform(get("/Zz9Zz9Z"))
- .andExpect(status().isNotFound())
- .andExpect(jsonPath("$.status").value(404))
+ @ParameterizedTest
+ @ValueSource(strings = {"ftp://example.com", "/path/only", "https://", "not a url", ""})
+ void createLink_invalidUrls_return400(String url) throws Exception {
+ mockMvc.perform(post("/api/links")
+ .contentType(MediaType.APPLICATION_JSON)
+ .content("{\"longUrl\":\"" + url + "\"}"))
+ .andExpect(status().isBadRequest())
  .andExpect(jsonPath("$.error").exists())
  .andExpect(jsonPath("$.message").exists());
  }
 
  @Test
- void unknownCodeAnalyticsReturns404() throws Exception {
- mockMvc.perform(get("/api/links/Zz9Zz9Z/analytics"))
- .andExpect(status().isNotFound())
- .andExpect(jsonPath("$.status").value(404));
- }
-
- @ParameterizedTest
- @ValueSource(strings = {"abcdef", "abcdefgh", "abc-123", "abc_123"})
- void malformedCodeRedirectReturns400(String code) throws Exception {
- mockMvc.perform(get("/" + code))
- .andExpect(status().isBadRequest())
- .andExpect(jsonPath("$.status").value(400));
- }
-
- @ParameterizedTest
- @ValueSource(strings = {"abcdef", "abcdefgh", "abc-123", "abc_123"})
- void malformedCodeAnalyticsReturns400(String code) throws Exception {
- mockMvc.perform(get("/api/links/" + code + "/analytics"))
- .andExpect(status().isBadRequest())
- .andExpect(jsonPath("$.status").value(400));
+ void createLink_missingLongUrl_returns400() throws Exception {
+ mockMvc.perform(post("/api/links")
+ .contentType(MediaType.APPLICATION_JSON)
+ .content("{}"))
+ .andExpect(status().isBadRequest());
  }
 
  @Test
- void redirectWithoutUserAgentStillWorks() throws Exception {
- JsonNode link = createLink("https://example.com/noua");
- String code = link.get("code").asText();
+ void createLink_invalidJson_returns400() throws Exception {
+ mockMvc.perform(post("/api/links")
+ .contentType(MediaType.APPLICATION_JSON)
+ .content("{\"longUrl\":"))
+ .andExpect(status().isBadRequest())
+ .andExpect(jsonPath("$.status", is(400)));
+ }
+
+ @Test
+ void stats_zeroClicks_returnsEmpty() throws Exception {
+ String code = createLink("https://example.com/stats0");
+ mockMvc.perform(get("/api/links/" + code + "/stats"))
+ .andExpect(status().isOk())
+ .andExpect(jsonPath("$.code", is(code)))
+ .andExpect(jsonPath("$.longUrl", is("https://example.com/stats0")))
+ .andExpect(jsonPath("$.totalClicks", is(0)))
+ .andExpect(jsonPath("$.recentClicks", hasSize(0)));
+ }
+
+ @Test
+ void stats_unknownCode_returns404() throws Exception {
+ mockMvc.perform(get("/api/links/ZZZZZZZ/stats"))
+ .andExpect(status().isNotFound())
+ .andExpect(jsonPath("$.status", is(404)))
+ .andExpect(jsonPath("$.error").exists());
+ }
+
+ @Test
+ void redirect_knownCode_returns302AndRecordsClick() throws Exception {
+ String code = createLink("https://example.com/target");
+ mockMvc.perform(get("/" + code).header("User-Agent", "Mozilla/5.0 (test)"))
+ .andExpect(status().isFound())
+ .andExpect(header().string("Location", "https://example.com/target"));
+
+ mockMvc.perform(get("/api/links/" + code + "/stats"))
+ .andExpect(status().isOk())
+ .andExpect(jsonPath("$.totalClicks", is(1)))
+ .andExpect(jsonPath("$.recentClicks", hasSize(1)))
+ .andExpect(jsonPath("$.recentClicks[0].userAgent", is("Mozilla/5.0 (test)")))
+ .andExpect(jsonPath("$.recentClicks[0].timestamp").exists());
+ }
+
+ @Test
+ void redirect_noUserAgent_recordsNullUserAgent() throws Exception {
+ String code = createLink("https://example.com/noua");
  mockMvc.perform(get("/" + code))
  .andExpect(status().isFound());
- mockMvc.perform(get("/api/links/" + code + "/analytics"))
+
+ mockMvc.perform(get("/api/links/" + code + "/stats"))
  .andExpect(status().isOk())
- .andExpect(jsonPath("$.totalClicks").value(1));
+ .andExpect(jsonPath("$.recentClicks[0].userAgent", nullValue()));
  }
 
  @Test
- void shortUrlContainsCode() throws Exception {
- JsonNode link = createLink("https://example.com/short");
- assertTrue(link.get("shortUrl").asText().endsWith("/" + link.get("code").asText()));
+ void redirect_unknownCode_returns404() throws Exception {
+ mockMvc.perform(get("/QQQQQQQ"))
+ .andExpect(status().isNotFound())
+ .andExpect(jsonPath("$.status", is(404)));
+ }
+
+ @Test
+ void stats_recentClicksBoundedToTenNewestFirst() throws Exception {
+ String code = createLink("https://example.com/many");
+ for (int i = 0; i < 25; i++) {
+ mockMvc.perform(get("/" + code).header("User-Agent", "ua-" + i))
+ .andExpect(status().isFound());
+ }
+ mockMvc.perform(get("/api/links/" + code + "/stats"))
+ .andExpect(status().isOk())
+ .andExpect(jsonPath("$.totalClicks", is(25)))
+ .andExpect(jsonPath("$.recentClicks", hasSize(10)))
+ .andExpect(jsonPath("$.recentClicks[0].userAgent", is("ua-24")))
+ .andExpect(jsonPath("$.recentClicks[9].userAgent", is("ua-15")));
+ }
+
+ @Test
+ void codes_areCaseSensitiveAndDistinct() throws Exception {
+ String code = createLink("https://example.com/case");
+ String swapped = code.chars()
+ .mapToObj(c -> Character.isUpperCase(c)
+ ? String.valueOf((char) Character.toLowerCase(c))
+ : String.valueOf((char) Character.toUpperCase(c)))
+ .reduce("", String::concat);
+ if (!swapped.equals(code)) {
+ mockMvc.perform(get("/api/links/" + swapped + "/stats"))
+ .andExpect(status().isNotFound());
+ }
  }
 }

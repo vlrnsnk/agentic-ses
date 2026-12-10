@@ -3,32 +3,32 @@
     {
       "severity": "medium",
       "rule": "open_redirect",
-      "detail": "src/main/java/com/example/shortener/web/LinkController.java (redirect method) and service/LinkService.java (validateUrl): the service accepts any absolute http/https URL as a redirect target with no allowlist, domain validation, or warning/interstitial, so the shortener can be used to lay redirect chains that appear to originate from the trusted short domain (phishing and malware distribution). This is inherent to a URL shortener but no mitigation (e.g., blocklist, abuse reporting, safe-browsing checks) exists."
+      "detail": "src/main/java/com/example/shortener/service/LinkService.java validateUrl(): accepts any absolute http/https URL with a host, including arbitrary external domains, and the redirect endpoint (LinkController.redirect) issues a 302 to that URL. This allows the service to be abused as an open redirect / phishing relay for attacker-chosen destinations since anyone can create links. No allowlist or domain policy is enforced."
     },
     {
       "severity": "medium",
-      "rule": "host_header_injection",
-      "detail": "src/main/java/com/example/shortener/web/LinkController.java (create method): the shortUrl base is built from the raw Host header (http.getScheme() + \"://\" + http.getHeader(HOST)) without validation. An attacker-controlled or spoofed Host header causes the API to return attacker-chosen shortUrl values, which can be used for cache poisoning or to make generated links point to attacker domains when responses are shared or cached. Should use a configured public base URL instead."
+      "rule": "unauthenticated_resource_creation_and_abuse",
+      "detail": "src/main/java/com/example/shortener/web/LinkController.java create() and stats(): the POST /api/links and GET /api/links/{code}/stats endpoints have no authentication, authorization, or rate limiting. Any client can create unlimited links, and stats (including user agents of recent visitors) are readable by anyone who knows or guesses a 7-character code, leaking visitor browsing metadata."
     },
     {
-      "severity": "low",
+      "severity": "medium",
       "rule": "unbounded_memory_growth",
-      "detail": "src/main/java/com/example/shortener/repository/InMemoryShortLinkRepository.java and model/ShortLink.java: links are created without any rate limiting, quota, or authentication on POST /api/links and the store is an unbounded ConcurrentHashMap, enabling trivial memory-exhaustion DoS by an unauthenticated client creating very large numbers of links (each up to 2048 chars)."
+      "detail": "src/main/java/com/example/shortener/repository/InMemoryShortLinkRepository.java store and model/ShortLink.java totalClicks: links are stored in an unbounded ConcurrentHashMap with no eviction, TTL, or size limit, and every create request adds an entry. An attacker can exhaust heap memory (denial of service) by creating a large number of links."
     },
     {
       "severity": "low",
-      "rule": "unbounded_user_agent_storage",
-      "detail": "src/main/java/com/example/shortener/web/LinkController.java (redirect) and model/ClickEvent.java: the User-Agent header is stored verbatim with no length limit (only the count of 10 recent events is bounded). A client can send very large User-Agent headers to inflate memory, and the stored value is exposed unescaped via the analytics endpoint, which is a stored-content concern for any consumer rendering it as HTML."
+      "rule": "host_header_injection",
+      "detail": "src/main/java/com/example/shortener/web/LinkController.java create(): the shortUrl is built from HttpServletRequest.getScheme()/getServerName()/getServerPort(), which derive from the client-controlled Host header when not behind a configured forwarded-headers/allowed-hosts setup. An attacker can cause the API to return shortUrl values pointing at an arbitrary host, enabling cache poisoning or misdirection in responses consumed by others."
     },
     {
       "severity": "low",
-      "rule": "unauthenticated_analytics_disclosure",
-      "detail": "src/main/java/com/example/shortener/web/LinkController.java (analytics method): GET /api/links/{code}/analytics exposes click timestamps and client User-Agent strings to anyone who knows or guesses the 7-character code, with no authentication or ownership check. Since codes are only ~62^7 values and are discoverable via redirect enumeration, this leaks visitor metadata."
+      "rule": "information_disclosure_user_agent_storage",
+      "detail": "src/main/java/com/example/shortener/service/LinkService.java redirect() and model/ShortLink.java addClick(): raw User-Agent strings from every visitor are stored in memory and exposed via the public stats endpoint without retention limits or privacy notice, which may constitute unnecessary personal data collection/disclosure."
     },
     {
-      "severity": "info",
-      "rule": "link_enumeration",
-      "detail": "src/main/java/com/example/shortener/service/LinkService.java (generateCode): codes are random and use SecureRandom, which is good, but there is no rate limiting on /{code} lookups, allowing brute-force enumeration of existing short links (and their target URLs) at scale."
+      "severity": "low",
+      "rule": "unvalidated_input_length_in_json_body",
+      "detail": "src/main/java/com/example/shortener/web/LinkController.java create(): the request body size is not explicitly limited beyond the Spring default; combined with the 2048-char URL check occurring only after deserialization, large bodies can still be parsed, adding avoidable resource consumption."
     }
   ]
 }

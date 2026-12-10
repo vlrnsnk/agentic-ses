@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
  title: URL Shortener Prototype API
- version: 0.1.0
- description: Public, unauthenticated API to create short links, redirect them with click counting, and read per-link analytics.
+ version: 1.0.0
+ description: Public, unauthenticated prototype API for creating short links, redirecting, and reading per-link analytics.
 servers:
  - url: http://localhost:8080
 paths:
@@ -18,80 +18,67 @@ paths:
  $ref: '#/components/schemas/CreateLinkRequest'
  responses:
  '201':
- description: Short link created
+ description: Link created
  content:
  application/json:
  schema:
  $ref: '#/components/schemas/LinkResponse'
  '400':
- description: Malformed input or invalid URL
+ description: Invalid or malformed URL
  content:
  application/json:
  schema:
  $ref: '#/components/schemas/ErrorResponse'
- /api/links/{code}/analytics:
+ /api/links/{code}/stats:
  get:
  summary: Get analytics for a short link
- operationId: getLinkAnalytics
+ operationId: getLinkStats
  parameters:
- - name: code
- in: path
- required: true
- schema:
- type: string
- pattern: '^[A-Za-z0-9]{7}$'
+ - $ref: '#/components/parameters/Code'
  responses:
  '200':
- description: Analytics for the link
+ description: Link analytics
  content:
  application/json:
  schema:
- $ref: '#/components/schemas/AnalyticsResponse'
- '400':
- description: Malformed short code
- content:
- application/json:
- schema:
- $ref: '#/components/schemas/ErrorResponse'
+ $ref: '#/components/schemas/LinkStatsResponse'
  '404':
- description: Unknown short code
+ description: Unknown code
  content:
  application/json:
  schema:
  $ref: '#/components/schemas/ErrorResponse'
  /{code}:
  get:
- summary: Redirect to the original URL and record a click
+ summary: Redirect to the long URL and record a click
  operationId: redirectLink
  parameters:
- - name: code
- in: path
- required: true
- schema:
- type: string
- pattern: '^[A-Za-z0-9]{7}$'
+ - $ref: '#/components/parameters/Code'
  responses:
  '302':
- description: Redirect to the original long URL
+ description: Redirect to the long URL
  headers:
  Location:
- description: Original long URL
+ description: The original long URL
  schema:
  type: string
  format: uri
- '400':
- description: Malformed short code
- content:
- application/json:
- schema:
- $ref: '#/components/schemas/ErrorResponse'
  '404':
- description: Unknown short code
+ description: Unknown code
  content:
  application/json:
  schema:
  $ref: '#/components/schemas/ErrorResponse'
 components:
+ parameters:
+ Code:
+ name: code
+ in: path
+ required: true
+ description: 7-character case-sensitive alphanumeric short code
+ schema:
+ type: string
+ pattern: '^[A-Za-z0-9]{7}$'
  schemas:
  CreateLinkRequest:
  type: object
@@ -102,6 +89,7 @@ components:
  type: string
  format: uri
  maxLength: 2048
+ pattern: '^https?://'
  description: Absolute http or https URL
  LinkResponse:
  type: object
@@ -119,13 +107,12 @@ components:
  createdAt:
  type: string
  format: date-time
- AnalyticsResponse:
+ LinkStatsResponse:
  type: object
  required: [code, longUrl, totalClicks, recentClicks]
  properties:
  code:
  type: string
- pattern: '^[A-Za-z0-9]{7}$'
  longUrl:
  type: string
  format: uri
@@ -136,7 +123,7 @@ components:
  recentClicks:
  type: array
  maxItems: 10
- description: Up to the last 10 clicks, most recent first
+ description: Most recent clicks, newest first
  items:
  $ref: '#/components/schemas/ClickEvent'
  ClickEvent:
@@ -159,3 +146,6 @@ components:
  type: string
  message:
  type: string
+ timestamp:
+ type: string
+ format: date-time

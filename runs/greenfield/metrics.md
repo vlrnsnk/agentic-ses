@@ -5,6 +5,6 @@
 | Rollbacks | 0 |
 | Safe Stops | 0 |
 | MTTR (s) | 0.0 |
-| E2E (s) | 86.7 |
-| Total Cost (USD) | $0.1660 |
-| Total Tokens | 60276 |
+| E2E (s) | 76.3 |
+| Total Cost (USD) | $0.1471 |
+| Total Tokens | 56341 |

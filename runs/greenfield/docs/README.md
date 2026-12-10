@@ -2,75 +2,71 @@
 
 ## Overview
 
-A lightweight URL shortener built with Java 17 and Spring Boot. It creates short codes for absolute http/https URLs, redirects visitors to the original URL while counting clicks, and exposes per-link analytics.
-
-This is a prototype: storage is in-memory, there is no authentication, and there is no retention policy.
+A lightweight Java 17 / Spring Boot prototype of a URL shortener. It creates 7-character base62 short codes for absolute http/https URLs, redirects visitors, and tracks per-link click totals with the 10 most recent clicks.
 
 ## Quick Start
 
 Prerequisites: Java 17+, Maven 3.8+.
 
 ```bash
-# Build and run tests
-mvn clean verify
-
-# Start the application
+mvn clean package
 mvn spring-boot:run
 ```
 
-The service listens on `http://localhost:8080` by default.
+The service starts on `http://localhost:8080`.
 
-Create a short link:
+Create a link:
 
 ```bash
 curl -X POST http://localhost:8080/api/links \
   -H 'Content-Type: application/json' \
-  -d '{"longUrl": "https://example.com"}'
+  -d '{"longUrl":"https://example.com"}'
 ```
 
-Follow the short link:
+Follow it:
 
 ```bash
 curl -i http://localhost:8080/<code>
 ```
 
-View analytics:
+View stats:
 
 ```bash
-curl http://localhost:8080/api/links/<code>/analytics
+curl http://localhost:8080/api/links/<code>/stats
+```
+
+Run tests:
+
+```bash
+mvn test
 ```
 
 ## API Reference Summary
 
-| Method | Path                         | Description                              | Success |
-|--------|------------------------------|------------------------------------------|---------|
-| POST   | /api/links                   | Create a short link                      | 201     |
-| GET    | /{code}                      | Redirect to original URL, record click   | 302     |
-| GET    | /api/links/{code}/analytics  | Total clicks and last 10 clicks          | 200     |
+| Method | Path | Description | Success |
+|--------|------|-------------|---------|
+| POST | `/api/links` | Create a short link | 201 |
+| GET | `/api/links/{code}/stats` | Read link analytics | 200 |
+| GET | `/{code}` | Redirect and record click | 302 |
 
-Errors: `400` (malformed input or code) and `404` (unknown code), both returned as `ErrorResponse` JSON.
+Errors return 400 (invalid URL), 404 (unknown code), or 500, each as an `ErrorResponse`.
 
-Full documentation: [API.md](API.md). OpenAPI specification: `design/openapi.yaml`.
+Full documentation: [API.md](API.md). OpenAPI source: `design/openapi.yaml`.
 
 ## Configuration
 
-Configuration is set in `src/main/resources/application.properties`.
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `server.port` | `8080` | HTTP port the service listens on |
+| Short code length | 7 | Fixed; base62 alphabet, generated with `SecureRandom` |
+| Max URL length | 2048 | Maximum length of `longUrl` |
+| Recent clicks retained | 10 | Bounded click history per link |
+| Collision retry attempts | bounded | Retries when a generated code already exists |
 
-| Property         | Default   | Description                          |
-|------------------|-----------|--------------------------------------|
-| server.port      | 8080      | HTTP port the service listens on     |
+Standard Spring Boot configuration (for example `application.properties` or environment variables such as `SERVER_PORT`) applies. No secrets are required.
 
-Behavior constants:
+## Limitations
 
-- Short code length: 7 characters, alphabet `[A-Za-z0-9]`, generated with `SecureRandom`.
-- Maximum long URL length: 2048 characters.
-- Recent click window: last 10 clicks.
-
-Privacy: client IP addresses are not logged or persisted.
-
-## Prototype Limitations
-
-- In-memory storage; all links and clicks are lost on restart.
-- No authentication or authorization.
-- No data retention policy.
-- No rate limiting.
+- Storage is in-memory; data is lost on restart.
+- No authentication or rate limiting.
+- IP addresses are intentionally not collected.

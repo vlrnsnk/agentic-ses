@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class ShortLink {
- private static final int MAX_RECENT = 10;
  private final String code;
  private final String longUrl;
  private final Instant createdAt;
@@ -26,11 +25,11 @@ public class ShortLink {
  public Instant getCreatedAt() { return createdAt; }
  public long getTotalClicks() { return totalClicks.get(); }
 
- public void recordClick(ClickEvent event) {
+ public void addClick(ClickEvent e) {
  totalClicks.incrementAndGet();
  synchronized (recent) {
- recent.addFirst(event);
- while (recent.size() > MAX_RECENT) {
+ recent.addFirst(e);
+ while (recent.size() > 10) {
  recent.removeLast();
  }
  }

@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 public class LinkService {
  private static final String ALPHABET =
  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
- private static final int CODE_LENGTH = 7;
+ private static final int MAX_ATTEMPTS = 10;
  private final SecureRandom random = new SecureRandom();
  private final ShortLinkRepository repository;
 
@@ -22,46 +22,48 @@ public class LinkService {
 
  public ShortLink create(String longUrl) {
  validateUrl(longUrl);
- while (true) {
+ for (int i = 0; i < MAX_ATTEMPTS; i++) {
  ShortLink link = new ShortLink(generateCode(), longUrl, Instant.now());
  if (repository.saveIfAbsent(link)) {
  return link;
  }
  }
- }
-
- public ShortLink resolveAndRecord(String code, String userAgent) {
- ShortLink link = get(code);
- link.recordClick(new ClickEvent(Instant.now(), userAgent));
- return link;
+ throw new IllegalStateException("Could not generate unique code");
  }
 
  public ShortLink get(String code) {
- return repository.findByCode(code)
- .orElseThrow(() -> new NotFoundException("Unknown short code: " + code));
+ return repository.findByCode(code).orElseThrow(() -> new LinkNotFoundException(code));
  }
 
- private String generateCode() {
- StringBuilder sb = new StringBuilder(CODE_LENGTH);
- for (int i = 0; i < CODE_LENGTH; i++) {
+ public ShortLink redirect(String code, String userAgent) {
+ ShortLink link = get(code);
+ link.addClick(new ClickEvent(Instant.now(), userAgent));
+ return link;
+ }
+
+ String generateCode() {
+ StringBuilder sb = new StringBuilder(7);
+ for (int i = 0; i < 7; i++) {
  sb.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
  }
  return sb.toString();
  }
 
- private void validateUrl(String url) {
+ static void validateUrl(String url) {
  if (url == null || url.isBlank() || url.length() > 2048) {
- throw new InvalidRequestException("longUrl must be 1-2048 characters");
+ throw new InvalidUrlException("longUrl must be 1-2048 characters");
  }
  try {
  URI uri = new URI(url);
  String scheme = uri.getScheme();
- boolean okScheme = "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
- if (!uri.isAbsolute() || !okScheme || uri.getHost() == null) {
- throw new InvalidRequestException("longUrl must be an absolute http or https URL");
+ boolean ok = scheme != null
+ && (scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
+ && uri.getHost() != null;
+ if (!ok) {
+ throw new InvalidUrlException("longUrl must be an absolute http/https URL");
  }
  } catch (java.net.URISyntaxException e) {
- throw new InvalidRequestException("longUrl is malformed");
+ throw new InvalidUrlException("longUrl is malformed");
  }
  }
 }
