@@ -19,8 +19,8 @@ def compute_metrics(audit_path: Path) -> dict:
         - safe_stops: count of "safe_stop" decisions
         - mttr_seconds: avg time from first gate_failed/retry/rollback to next passed
         - e2e_seconds: last timestamp - first timestamp
-        - total_cost_usd: sum of cost_usd from passed nodes
-        - total_tokens: sum of tokens from passed nodes
+        - total_cost_usd: sum of cost_usd from "passed", "retry", and "safe_stop" records
+        - total_tokens: sum of tokens from "passed", "retry", and "safe_stop" records
     """
     if not audit_path.exists():
         return {
@@ -90,25 +90,33 @@ def compute_metrics(audit_path: Path) -> dict:
                 node_started[node] = ts
         elif decision == "passed":
             node_passed[node] = ts
-            # Only count cost/tokens from final passed run
+            # Count cost/tokens from successful attempt
             total_cost_usd += cost_usd
             total_tokens += tokens
         elif decision == "retry":
             retries += 1
+            # Count cost/tokens from failed attempt that will be retried
+            total_cost_usd += cost_usd
+            total_tokens += tokens
             if node not in node_failure_times:
                 node_failure_times[node] = []
             node_failure_times[node].append(ts)
         elif decision == "rollback":
             rollbacks += 1
+            # Rollback records carry 0 tokens/cost (usage already counted on retry/safe_stop)
             if node not in node_failure_times:
                 node_failure_times[node] = []
             node_failure_times[node].append(ts)
         elif decision == "gate_failed":
+            # Gate failed records carry 0 tokens/cost
             if node not in node_failure_times:
                 node_failure_times[node] = []
             node_failure_times[node].append(ts)
         elif decision == "safe_stop":
             safe_stops += 1
+            # Count cost/tokens from final failed attempt
+            total_cost_usd += cost_usd
+            total_tokens += tokens
 
     # Success rate: nodes with "passed" / distinct nodes started
     started_nodes = set(node_started.keys())

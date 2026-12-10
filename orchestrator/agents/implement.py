@@ -9,7 +9,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
-from orchestrator.agents.base import Agent
+from orchestrator.agents.base import Agent, AgentError
 from orchestrator.context import RunContext
 from orchestrator.llm.base import LLMClient
 from orchestrator.llm.structured import StructuredOutputError, complete_structured
@@ -33,7 +33,7 @@ class ImplementOutput(BaseModel):
     files: list[FileOutput] = []
 
 
-class ImplementAgentError(Exception):
+class ImplementAgentError(AgentError):
     """Error raised by the implement agent that carries tokens and cost."""
 
     def __init__(
@@ -42,9 +42,7 @@ class ImplementAgentError(Exception):
         tokens: int = 0,
         cost_usd: float = 0.0,
     ) -> None:
-        super().__init__(message)
-        self.tokens = tokens
-        self.cost_usd = cost_usd
+        super().__init__(message, tokens=tokens, cost_usd=cost_usd)
 
 
 class ImplementAgent(Agent):

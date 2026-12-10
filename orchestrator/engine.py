@@ -379,8 +379,11 @@ class Engine:
                         node_state.status = Status.AWAITING_APPROVAL
                         await self._save_state()
                     return False, None, "paused"
-                # Exit gate failed - rollback if we have a checkpoint before retry/fail
+                # Exit gate failed - the handler's LLM call already happened, so we must
+                # account for its tokens/cost. Add to state and include in retry/safe_stop.
                 gate_reason = failed_gate.reason if failed_gate else "Unknown gate failure"
+                # Add handler's cost to state so cost cap sees it
+                self._state.cost_usd += result.cost_usd
                 if checkpoint_sha is not None:
                     self._workspace.rollback(checkpoint_sha)
                     if commit_state:
@@ -403,15 +406,20 @@ class Engine:
                                 f"Exit gate failed (attempt {local_attempts}/{spec.max_retries}): "
                                 f"{gate_reason}"
                             ),
+                            tokens=result.tokens,
+                            cost_usd=result.cost_usd,
                         )
                         await self._save_state()
                     # Retry - continue loop
                     continue
                 else:
-                    # Retries exhausted
+                    # Retries exhausted - safe_stop with handler's tokens/cost
                     if commit_state:
                         await self._trigger_safe_stop(
-                            f"retries exhausted: {node_id} (exit gate: {gate_reason})", node_id
+                            f"retries exhausted: {node_id} (exit gate: {gate_reason})",
+                            node_id,
+                            tokens=result.tokens,
+                            cost_usd=result.cost_usd,
                         )
                         node_state.status = Status.FAILED
                         await self._save_state()
@@ -501,7 +509,12 @@ class Engine:
                             decision="rollback",
                             detail="Cost cap exceeded, rolled back to checkpoint",
                         )
-                    await self._trigger_safe_stop(cost_violation.detail, node_id)
+                    await self._trigger_safe_stop(
+                        cost_violation.detail,
+                        node_id,
+                        tokens=result.tokens,
+                        cost_usd=result.cost_usd,
+                    )
                     node_state.status = Status.FAILED
                     await self._save_state()
                     return False, None, None

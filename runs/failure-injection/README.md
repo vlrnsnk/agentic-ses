@@ -53,7 +53,7 @@ All audit chains should verify successfully (tamper-evident).
 - Rollbacks: 3
 - Safe Stops: 1
 - MTTR: 0.0s
-- E2E: 0.2s
+- E2E: 0.1s
 - Total Cost: $0.0000
 - Total Tokens: 0
 
@@ -84,8 +84,8 @@ All audit chains should verify successfully (tamper-evident).
 - Safe Stops: 1
 - MTTR: 0.0s
 - E2E: 0.0s
-- Total Cost: $0.0000
-- Total Tokens: 0
+- Total Cost: $2.0000
+- Total Tokens: 100
 
 ### case4_non_retryable
 - Success Rate: 0.0%

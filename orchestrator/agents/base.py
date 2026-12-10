@@ -9,10 +9,24 @@ from pydantic import BaseModel
 
 from orchestrator.context import RunContext
 from orchestrator.llm.base import LLMClient
-from orchestrator.llm.structured import complete_structured
+from orchestrator.llm.structured import StructuredOutputError, complete_structured
 from orchestrator.models import Artifact, NodeResult
+from orchestrator.workspace import PolicyError
 
 T = TypeVar("T", bound=BaseModel)
+
+
+class AgentError(Exception):
+    """Base exception for agent errors that carries tokens and cost from LLM call.
+
+    This allows the engine to account for the cost of failed LLM calls
+    even when the agent fails during artifact writing.
+    """
+
+    def __init__(self, message: str, tokens: int = 0, cost_usd: float = 0.0) -> None:
+        super().__init__(message)
+        self.tokens = tokens
+        self.cost_usd = cost_usd
 
 
 def _load_prompt(prompt_file: str) -> str:
@@ -117,8 +131,16 @@ class Agent(ABC):
         output_text = parsed.model_dump_json()
         output_hash = self._compute_output_hash(output_text)
 
-        # Write artifacts
-        artifacts = await self.write_outputs(ctx, parsed)
+        # Write artifacts - wrap any exception with tokens/cost from LLM call
+        try:
+            artifacts = await self.write_outputs(ctx, parsed)
+        except Exception as e:
+            # Wrap exception with tokens/cost so engine can account for failed LLM call
+            # Don't wrap PolicyError (engine handles it specially for immediate safe-stop)
+            # Don't wrap StructuredOutputError or AgentError (already carry tokens/cost)
+            if isinstance(e, (AgentError, StructuredOutputError, PolicyError)):
+                raise
+            raise AgentError(str(e), tokens=total_tokens, cost_usd=total_cost) from e
 
         # Audit record
         ctx.audit.append(
