@@ -143,7 +143,7 @@ stateDiagram-v2
 | Scenario | Requirement | Status | Evidence |
 |----------|-------------|--------|----------|
 | **Greenfield** | "Build a URL shortener REST API: create short link, redirect, click analytics per link." | **Green ✓** — All 8 nodes passed, 0 retries, `mvn test` passed (38 tests: 20 unit in `LinkServiceTest`, 18 integration in `LinkControllerIntegrationTest`) on JDK 17 | [`runs/greenfield/`](../runs/greenfield/) — `audit.jsonl`, `metrics.md`, source under `src/` |
-| **Brownfield** | Baseline = copy of an earlier recorded greenfield run that had 54 passing tests (kept as stable starting point; `scenarios/brownfield/baseline`). Final greenfield in `runs/greenfield` is a later re-record with different generated classes. "Add link expiry and per-IP rate limiting." | **Partial** — Pipeline caught regression via test gate, rolled back, 4 retries exhausted, safe-stopped. Analysis agent correctly identified impacted files, shared test client IP collision, need for injectable Clock, X-Forwarded-For handling. | [`runs/brownfield/`](../runs/brownfield/) — `audit.jsonl` (4 retries + safe-stop), [`docs/BROWNFIELD_NOTES.md`](../docs/BROWNFIELD_NOTES.md) |
+| **Brownfield** | Baseline = copy of an earlier recorded greenfield run that had 54 passing tests (kept as stable starting point; `scenarios/brownfield/baseline`). Final greenfield in `runs/greenfield` is a later re-record with different generated classes. "Add link expiry and per-IP rate limiting." | **Partial** — Pipeline caught regression via test gate, rolled back, 4 retries exhausted, safe-stopped at `implement`. Analysis agent correctly identified impacted files, shared test client IP collision, need for injectable Clock, X-Forwarded-For handling. | [`runs/brownfield/`](../runs/brownfield/) — `audit.jsonl` (4 retries + safe-stop at implement), [`docs/BROWNFIELD_NOTES.md`](../docs/BROWNFIELD_NOTES.md) |
 | **Ambiguous** | "Make links safer." | **Pause → Resume ✓** — First run paused at `requirements` with 7 open questions. `clarifications.json` provided (block malware domains, no auth changes). Second run resumed and completed all nodes. | [`runs/ambiguous/phase1-paused/`](../runs/ambiguous/phase1-paused/), [`runs/ambiguous/phase2-resumed/`](../runs/ambiguous/phase2-resumed/) |
 
 ### Metrics Summary
@@ -262,19 +262,8 @@ python -m orchestrator run \
 On macOS: `brew install openjdk@17 maven`, then `export JAVA_HOME=$(/usr/libexec/java_home -v 17)`.
 To replay without Java/Maven, add `--skip-build` (but the original recording had it enabled).
 
-#### Brownfield — Partial (demonstrates safety mechanisms)
-```bash
-python -m orchestrator run \
-  --requirement scenarios/brownfield/requirement.md \
-  --run-id brownfield-replay \
-  --mode replay \
-  --approve auto \
-  --baseline scenarios/brownfield/baseline \
-  --cost-cap 3.0
-```
-**Expected**: Pipeline detects regression via test gate, rolls back, exhausts 4 retries, safe-stops at `analysis` node. Metrics show 75.0% success rate, 4 retries, 5 rollbacks, 1 safe stop, E2E 189.6s, cost $0.0045, tokens 20,895. `changes.diff` is written to the workspace.
-
-**Note**: The recorded brownfield run in `runs/brownfield/` is the evidence; this replay does not reproduce the full original behavior (which used `--skip-build` off and reached `implement` before safe-stop).
+#### Brownfield — Not Reproducible via Replay
+Brownfield is not reproducible via replay on this commit. Its fixtures were recorded before later prompt changes, and fixtures are keyed by the full prompt text, so replay stops at the analysis node with "Fixture missing" (verified on a clean clone). The recorded run is the evidence: `runs/brownfield/` (audit.jsonl with 4 retries and a safe-stop at implement, analysis.json, changes.diff) and `docs/BROWNFIELD_NOTES.md`.
 
 #### Ambiguous — Two phases (pause → resume with clarifications)
 
@@ -396,6 +385,7 @@ The goal was a **deterministic orchestration engine** for LLM-driven SDLC, not a
 9. **Replay must use the same build setting as the recording** — Greenfield was recorded with the build on; ambiguous with `--skip-build`. Changing `--skip-build` changes the user prompt and thus the fixture key.
 10. **JDK 25+ breaks Mockito** — A re-record under JDK 27 failed because Spring Boot's bundled Byte Buddy does not support it (evidence: `runs/failure-real-2/greenfield-rerecord-mockito`).
 11. **All committed scenario runs used `--approve auto`** — The human-approval path is covered by unit tests (providers, rejection, pause) and the ambiguous pause, not by a human-approved release in a recorded run.
+12. **Brownfield replay is not reproducible on the final commit (stale fixtures); greenfield and ambiguous replay are verified from a clean clone.**
 
 ---
 
