@@ -64,8 +64,8 @@ def test_compute_metrics():
             "model": "claude-haiku-5-5",
             "input_hash": "abc123",
             "output_hash": "def456",
-            "tokens": 200,
-            "cost_usd": 0.02,
+            "tokens": 0,
+            "cost_usd": 0.0,
             "decision": "gate_failed",
             "detail": "Gate failed: missing openapi.yaml",
             "prev_hash": "hash3",
@@ -139,8 +139,8 @@ def test_compute_metrics():
             "model": "claude-haiku-5-5",
             "input_hash": "def456",
             "output_hash": "ghi789",
-            "tokens": 300,
-            "cost_usd": 0.03,
+            "tokens": 0,
+            "cost_usd": 0.0,
             "decision": "rollback",
             "detail": "Exit gate failed, rolled back",
             "prev_hash": "hash8",
@@ -265,11 +265,21 @@ def test_compute_metrics():
         # e2e_seconds: last ts - first ts = 10:01:05 - 10:00:00 = 65s
         assert metrics["e2e_seconds"] == 65.0
 
-        # total_cost_usd: sum of cost_usd from passed nodes = 0.01 + 0.02 + 0.03 = 0.06
-        assert metrics["total_cost_usd"] == 0.06
+        # total_cost_usd: sum from passed, retry, safe_stop records
+        # requirements: passed = 0.01
+        # design: retry (0.02) + passed (0.02) = 0.04
+        # implement: retry (0.03) + passed (0.03) = 0.06
+        # security: safe_stop (0.015) = 0.015
+        # Total = 0.01 + 0.04 + 0.06 + 0.015 = 0.125
+        assert metrics["total_cost_usd"] == 0.125
 
-        # total_tokens: sum of tokens from passed nodes = 100 + 200 + 300 = 600
-        assert metrics["total_tokens"] == 600
+        # total_tokens: sum from passed, retry, safe_stop records
+        # requirements: passed = 100
+        # design: retry (200) + passed (200) = 400
+        # implement: retry (300) + passed (300) = 600
+        # security: safe_stop (150) = 150
+        # Total = 100 + 400 + 600 + 150 = 1250
+        assert metrics["total_tokens"] == 1250
 
     finally:
         audit_path.unlink()

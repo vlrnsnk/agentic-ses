@@ -3,10 +3,33 @@
 import os
 from typing import Final
 
-from anthropic import AsyncAnthropic
+from anthropic import (
+    AsyncAnthropic,
+    AuthenticationError,
+    BadRequestError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 
 from orchestrator.llm.base import LLMResponse
 from orchestrator.llm.structured import StructuredOutputError
+
+
+class NonRetryableLLMError(Exception):
+    """Raised when an LLM API error is non-retryable (4xx except 429).
+
+    Attributes:
+        message: Human-readable error message.
+        status: HTTP status code.
+        retryable: Always False for this exception.
+    """
+
+    def __init__(self, message: str, status: int) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status = status
+        self.retryable = False
+
 
 # Source: https://www.anthropic.com/claude-haiku-5-5 (checked 2026-12-08)
 # Prices per million tokens for prompts up to 100K tokens. Above 100K the rate
@@ -50,7 +73,12 @@ class AnthropicClient:
         }
         if not thinking:
             kwargs["thinking"] = THINKING_OFF.get(model, {"type": "disabled"})
-        response = await self._client.messages.create(**kwargs)
+        try:
+            response = await self._client.messages.create(**kwargs)
+        except (BadRequestError, AuthenticationError, PermissionDeniedError, NotFoundError) as e:
+            # These are non-retryable 4xx errors (except 429 which is rate limit)
+            status = getattr(e, "status_code", 400)
+            raise NonRetryableLLMError(str(e), status) from e
 
         # Calculate cost from usage (even if no text content)
         input_tokens = response.usage.input_tokens

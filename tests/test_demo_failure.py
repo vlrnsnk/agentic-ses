@@ -383,6 +383,103 @@ class TestFailureInjection:
 
         assert audit.verify() is True
 
+    # ============================================================
+    # CASE 4: Non-retryable LLM API error triggers immediate safe-stop
+    # ============================================================
+
+    @pytest.mark.asyncio
+    async def test_case4_non_retryable_llm_error(self, workdir: Path):
+        """Case 4: Non-retryable LLM API error (4xx except 429) triggers
+        immediate safe-stop with NO retry."""
+        from orchestrator.llm.anthropic_client import NonRetryableLLMError
+
+        specs = [
+            NodeSpec(
+                id="llm_node",
+                depends_on=[],
+                entry_gates=[],
+                exit_gates=[],
+                max_retries=2,
+                mutates=True,
+            ),
+        ]
+
+        call_count = {"count": 0}
+
+        async def non_retryable_handler(ctx):
+            call_count["count"] += 1
+            # Write a file that should be rolled back
+            ctx.workspace.write("output.txt", f"content attempt {call_count['count']}")
+            # Raise a non-retryable error (simulating 404 Not Found)
+            raise NonRetryableLLMError("Invalid request: model not found", 404)
+
+        handlers = {"llm_node": non_retryable_handler}
+
+        engine = Engine(
+            specs=specs,
+            handlers=handlers,
+            workdir=workdir,
+            run_id="failure-injection-case4",
+            approvals=None,
+        )
+
+        final_state = await engine.run()
+
+        # Node should be FAILED
+        assert final_state.nodes["llm_node"].status == Status.FAILED
+        # Handler should only be called ONCE (no retry on NonRetryableLLMError)
+        assert call_count["count"] == 1
+
+        # output.txt should be GONE (rolled back)
+        output_file = workdir / "output.txt"
+        assert not output_file.exists(), "output.txt should have been rolled back"
+
+        # safe_stop.json should exist
+        safe_stop_path = workdir / "safe_stop.json"
+        assert safe_stop_path.exists()
+        safe_stop_data = json.loads(safe_stop_path.read_text())
+        assert safe_stop_data["node"] == "llm_node"
+        assert "non-retryable error" in safe_stop_data["reason"]
+
+        # Audit should have rollback and safe_stop, but NO retry
+        audit = AuditLog(workdir / "audit.jsonl")
+        records = audit.read_all()
+
+        retry_records = [r for r in records if r["decision"] == "retry" and r["node"] == "llm_node"]
+        assert len(retry_records) == 0, "Should NOT have retry records for NonRetryableLLMError"
+
+        rollback_records = [
+            r for r in records if r["decision"] == "rollback" and r["node"] == "llm_node"
+        ]
+        assert len(rollback_records) == 1, "Should have 1 rollback record"
+
+        safe_stop_records = [
+            r for r in records if r["decision"] == "safe_stop" and r["node"] == "llm_node"
+        ]
+        assert len(safe_stop_records) == 1, (
+            f"Should have 1 safe_stop record, got {len(safe_stop_records)}"
+        )
+
+        # Verify safe_stop detail contains "non-retryable error"
+        safe_stop_detail = safe_stop_records[0].get("detail", "")
+        assert "non-retryable error" in safe_stop_detail, (
+            f"safe_stop detail should mention non-retryable error: {safe_stop_detail}"
+        )
+
+        # Order: rollback -> safe_stop (no retry in between)
+        failure_sequence = []
+        for r in records:
+            if r["node"] == "llm_node" and r["decision"] in ("rollback", "retry", "safe_stop"):
+                failure_sequence.append(r["decision"])
+
+        expected_sequence = ["rollback", "safe_stop"]
+        assert failure_sequence == expected_sequence, (
+            f"Expected {expected_sequence}, got {failure_sequence}"
+        )
+
+        # Audit chain should verify
+        assert audit.verify() is True
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

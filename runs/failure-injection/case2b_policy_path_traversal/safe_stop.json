@@ -1,7 +1,7 @@
 {
   "reason": "Policy violation: Directory traversal not allowed: ../evil.txt",
   "node": "policy_node",
-  "ts": "2026-12-10T01:29:30.919575+00:00",
+  "ts": "2026-12-10T04:17:15.710103+00:00",
   "tokens": 0,
   "cost_usd": 0.0
 }

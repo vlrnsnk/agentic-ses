@@ -28,6 +28,12 @@ This directory contains the output of three failure injection cases that test th
 - Expected: 1 attempt, 0 rollbacks, 0 retries, safe_stop after pass
 - Audit sequence: started → passed → safe_stop
 
+### Case 4: Non-Retryable LLM API Error (`case4_non_retryable/`)
+- Node: `llm_node` (mutates=True, max_retries=2)
+- Handler raises NonRetryableLLMError (simulating 404 Not Found)
+- Expected: 1 attempt, 1 rollback, 0 retries, immediate safe_stop
+- Audit sequence: rollback → safe_stop
+
 ## Verification
 
 Each case directory contains:
@@ -47,7 +53,7 @@ All audit chains should verify successfully (tamper-evident).
 - Rollbacks: 3
 - Safe Stops: 1
 - MTTR: 0.0s
-- E2E: 0.2s
+- E2E: 0.1s
 - Total Cost: $0.0000
 - Total Tokens: 0
 
@@ -75,6 +81,16 @@ All audit chains should verify successfully (tamper-evident).
 - Success Rate: 0.0%
 - Retries: 0
 - Rollbacks: 0
+- Safe Stops: 1
+- MTTR: 0.0s
+- E2E: 0.0s
+- Total Cost: $2.0000
+- Total Tokens: 100
+
+### case4_non_retryable
+- Success Rate: 0.0%
+- Retries: 0
+- Rollbacks: 1
 - Safe Stops: 1
 - MTTR: 0.0s
 - E2E: 0.0s

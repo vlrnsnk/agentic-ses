@@ -1,0 +1,7 @@
+{
+  "reason": "non-retryable error: Invalid request: model not found",
+  "node": "llm_node",
+  "ts": "2026-12-10T04:17:15.845284+00:00",
+  "tokens": 0,
+  "cost_usd": 0.0
+}

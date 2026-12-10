@@ -133,6 +133,35 @@ def make_case3_handlers(call_counts: dict[str, int]) -> dict[str, callable]:
     return {"expensive_node": expensive_handler}
 
 
+def make_case4_specs() -> list[NodeSpec]:
+    """Case 4: Non-retryable LLM API error (4xx except 429)."""
+    return [
+        NodeSpec(
+            id="llm_node",
+            depends_on=[],
+            entry_gates=[],
+            exit_gates=[],
+            max_retries=2,
+            mutates=True,
+        ),
+    ]
+
+
+def make_case4_handlers(call_counts: dict[str, int]) -> dict[str, callable]:
+    """Create handlers for Case 4: Non-retryable error."""
+
+    from orchestrator.llm.anthropic_client import NonRetryableLLMError
+
+    async def non_retryable_handler(ctx):
+        call_counts["llm_node"] = call_counts.get("llm_node", 0) + 1
+        # Write a file that should be rolled back
+        ctx.workspace.write("output.txt", f"content attempt {call_counts['llm_node']}")
+        # Raise a non-retryable error (simulating 400 Bad Request)
+        raise NonRetryableLLMError("Invalid request: model not found", 404)
+
+    return {"llm_node": non_retryable_handler}
+
+
 async def run_case(
     case_name: str,
     make_specs: callable,
@@ -351,6 +380,42 @@ def write_readme(case_name: str, case_dir: Path, result: dict):
             f"- `safe_stop.json` - Safe stop details\n"
             f"- `expensive.txt` - File written by handler (kept because node passed)\n"
         )
+    elif case_name == "case4_non_retryable":
+        node_id = "llm_node"
+        node_status = (
+            final_state.nodes.get(node_id, {}).status if hasattr(final_state, "nodes") else "N/A"
+        )
+        readme_content = (
+            f"# Failure Injection - Case 4: Non-Retryable LLM API Error\n\n"
+            f"This demonstrates a non-retryable LLM API error (4xx except 429). "
+            f"The handler writes a file and then raises a NonRetryableLLMError "
+            f"(simulating a 404 Not Found error). The engine should detect "
+            f"retryable=False and trigger an immediate safe-stop with NO retries.\n\n"
+            f"## Expected Behavior\n\n"
+            f"1. Handler runs (attempt 1) -> writes file -> raises NonRetryableLLMError\n"
+            f"2. Rollback to checkpoint (file removed)\n"
+            f"3. Audit: 'rollback' decision\n"
+            f"4. NonRetryableLLMError has retryable=False -> immediate "
+            f"safe-stop (NO retry despite max_retries=2)\n"
+            f"5. Audit: 'safe_stop' decision with detail "
+            f"'non-retryable error: ...'\n"
+            f"6. safe_stop.json written with reason\n\n"
+            f"## Results\n\n"
+            f"- Handler call count: {call_counts} (should be 1 - no retry)\n"
+            f"- Node status: {node_status}\n"
+            f"- safe_stop triggered: {final_state.safe_stop is not None}\n"
+            f"- safe_stop reason: {final_state.safe_stop}\n"
+            f"- Audit chain verified: {audit_verified}\n\n"
+            f"## Audit Decision Sequence (for llm_node)\n\n"
+            f"Expected: rollback → safe_stop (NO retry in between)\n\n"
+            f"## Metrics\n\n"
+            f"{metrics_table}\n\n"
+            f"## Files\n\n"
+            f"- `audit.jsonl` - Complete audit trail with hash chain\n"
+            f"- `metrics.md` - Reliability metrics table\n"
+            f"- `state.json` - Final run state\n"
+            f"- `safe_stop.json` - Safe stop details\n"
+        )
     else:
         readme_content = f"# {case_name}\n\nNo description available.\n"
 
@@ -409,6 +474,16 @@ async def main():
     write_readme("case3_cost_cap", result3["case_dir"], result3)
     results.append(result3)
 
+    # Case 4: Non-retryable LLM API error
+    result4 = await run_case(
+        "case4_non_retryable",
+        make_case4_specs,
+        make_case4_handlers,
+        "failure-case4",
+    )
+    write_readme("case4_non_retryable", result4["case_dir"], result4)
+    results.append(result4)
+
     # Write summary README at the base directory
     summary_content = (
         "# Failure Injection Demonstration (Step 5.5)\n\n"
@@ -435,6 +510,11 @@ async def main():
         "- Handler returns cost_usd=2.0 with cap of 1.0\n"
         "- Expected: 1 attempt, 0 rollbacks, 0 retries, safe_stop after pass\n"
         "- Audit sequence: started → passed → safe_stop\n\n"
+        "### Case 4: Non-Retryable LLM API Error (`case4_non_retryable/`)\n"
+        "- Node: `llm_node` (mutates=True, max_retries=2)\n"
+        "- Handler raises NonRetryableLLMError (simulating 404 Not Found)\n"
+        "- Expected: 1 attempt, 1 rollback, 0 retries, immediate safe_stop\n"
+        "- Audit sequence: rollback → safe_stop\n\n"
         "## Verification\n\n"
         "Each case directory contains:\n"
         "- `audit.jsonl` - Complete audit trail with hash chain\n"

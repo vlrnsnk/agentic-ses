@@ -1,0 +1,113 @@
+{
+  "run_id": "approval-case-b",
+  "nodes": {
+    "requirements": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {}
+    },
+    "design": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "requirements_output.txt": "63fb65d5c47d27bf980bda099d0f319ab20500f6ae51907d71dcca33a68db920"
+      }
+    },
+    "implement": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "design_output.txt": "9c58153cf6e952e0fe5d28f4d325532cedb5619e52603c29325b7c8ba92dd0eb"
+      }
+    },
+    "tests": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "implement_output.txt": "f7d407e7b71c2aea2fc56352fa938cfdb157140b66c5ac0007e326a6809c5b3c"
+      }
+    },
+    "release": {
+      "status": "DONE",
+      "attempts": 0,
+      "inputs": {
+        "tests_output.txt": "02a173b3a7060d9915059ee9a38d83bd1caef9ef0bc818a45e39d6e933672be2"
+      }
+    }
+  },
+  "artifacts": {
+    "requirements_output.txt": {
+      "path": "requirements_output.txt",
+      "sha256": "63fb65d5c47d27bf980bda099d0f319ab20500f6ae51907d71dcca33a68db920",
+      "produced_by": "requirements"
+    },
+    "design_output.txt": {
+      "path": "design_output.txt",
+      "sha256": "9c58153cf6e952e0fe5d28f4d325532cedb5619e52603c29325b7c8ba92dd0eb",
+      "produced_by": "design"
+    },
+    "implement_output.txt": {
+      "path": "implement_output.txt",
+      "sha256": "f7d407e7b71c2aea2fc56352fa938cfdb157140b66c5ac0007e326a6809c5b3c",
+      "produced_by": "implement"
+    },
+    "tests_output.txt": {
+      "path": "tests_output.txt",
+      "sha256": "02a173b3a7060d9915059ee9a38d83bd1caef9ef0bc818a45e39d6e933672be2",
+      "produced_by": "tests"
+    },
+    "release_output.txt": {
+      "path": "release_output.txt",
+      "sha256": "fd6dcfd7cd7fa52f54a35e7a1b95c91f826785e5e0fcd1fa53615dc3f1f13949",
+      "produced_by": "release"
+    }
+  },
+  "lineage": [
+    {
+      "node": "requirements",
+      "produced": [
+        "requirements_output.txt"
+      ],
+      "consumed": {}
+    },
+    {
+      "node": "design",
+      "produced": [
+        "design_output.txt"
+      ],
+      "consumed": {
+        "requirements_output.txt": "63fb65d5c47d27bf980bda099d0f319ab20500f6ae51907d71dcca33a68db920"
+      }
+    },
+    {
+      "node": "implement",
+      "produced": [
+        "implement_output.txt"
+      ],
+      "consumed": {
+        "design_output.txt": "9c58153cf6e952e0fe5d28f4d325532cedb5619e52603c29325b7c8ba92dd0eb"
+      }
+    },
+    {
+      "node": "tests",
+      "produced": [
+        "tests_output.txt"
+      ],
+      "consumed": {
+        "implement_output.txt": "f7d407e7b71c2aea2fc56352fa938cfdb157140b66c5ac0007e326a6809c5b3c"
+      }
+    },
+    {
+      "node": "release",
+      "produced": [
+        "release_output.txt"
+      ],
+      "consumed": {
+        "tests_output.txt": "02a173b3a7060d9915059ee9a38d83bd1caef9ef0bc818a45e39d6e933672be2"
+      }
+    }
+  ],
+  "cost_usd": 0.005,
+  "safe_stop": null,
+  "paused": null
+}
