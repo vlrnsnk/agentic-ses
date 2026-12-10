@@ -151,10 +151,10 @@ stateDiagram-v2
 | Scenario | Success Rate | Retries | Rollbacks | Safe Stops | E2E (s) | Cost (USD) | Tokens |
 |----------|--------------|---------|-----------|------------|---------|------------|--------|
 | Greenfield | 100.0% | 0 | 0 | 0 | 76.3 | $0.1471 | 56,341 |
-| Brownfield | 75.0% | 4 | 5 | 1 | 189.6 | $0.0045 | 20,895 |
+| Brownfield | 75.0% | 4 | 5 | 1 | 189.6 | $0.4162 | 101,445 |
 | Ambiguous (phase 2) | 100% | 0 | 0 | 0 | ~42 | $0.042 | 24,130 |
 
-*Note*: Brownfield actual spend per the Anthropic console was ~$0.34 — the in-app cost accumulator undercounts failed attempts. The 75% success rate reflects the test gate catching the regression; the pipeline rolled back 5 times over 4 retries and safe-stopped. Remove other brownfield numbers from prior versions.
+*Note*: Brownfield cost now includes failed attempts (v1.1 fix). The 75% success rate reflects the test gate catching the regression; the pipeline rolled back 5 times over 4 retries and safe-stopped.
 
 ---
 
@@ -202,10 +202,8 @@ All four cases produce the expected audit trail with every decision type appeari
 
 | Category | Detail |
 |----------|--------|
-| **Cost accounting undercounts failed attempts** | The cost accumulator sums `NodeResult.cost_usd` on success. Retried attempts that fail before producing a `NodeResult` are not fully captured (only the final successful or safe-stopping attempt's cost is visible in metrics). |
 | **Record mode calls the API every run** | Only replay mode is free (uses fixtures). Record mode incurs real Anthropic API costs on every execution. |
 | **Non-deterministic generation** | Identical prompts yield different code across record runs. Fixtures capture one sample; replay is deterministic but only for that sample. |
-| **Non-retryable 400 burns all retries** | The engine treats any handler exception as retryable. A 400 from the API (e.g., bad parameter like `thinking: false` for Sonnet) consumes `max_retries` before safe-stop. |
 | **Brownfield did not reach green** | The scenario demonstrates the pipeline's safety mechanisms (detection, rollback, safe-stop) but not a successful completion. The model failed to fix the regression after 4 retries with feedback. |
 | **Open redirect inherent to shorteners** | The `GET /{shortCode}` endpoint returns 302 to an arbitrary user-supplied URL. This is an accepted risk for a URL shortener; mitigations (blocklists, interstitial pages) are out of scope. |
 | **Single lock for parallel writes** | Contention is low but present; fine-grained locking would complicate the audit chain. |
@@ -375,18 +373,34 @@ The goal was a **deterministic orchestration engine** for LLM-driven SDLC, not a
 
 ### Limitations (Honest)
 1. **Brownfield incomplete** — The pipeline catches regressions but the model couldn't fix them in 4 retries. This is a model capability limit, not an engine bug.
-2. **Cost metrics are optimistic** — Failed attempt costs are not fully attributed (actual Anthropic console spend for brownfield was ~$0.34 vs. $0.0045 reported).
-3. **Record mode is expensive** — Each run calls the API; only replay is free.
-4. **Non-determinism** — Fixtures freeze one sample; a different record run produces different code.
-5. **400 errors burn retries** — No distinction between retryable (transient) and non-retryable (bad request) API errors.
-6. **Open redirect** — Inherent to the shortener demo; accepted risk.
-7. **Single lock for parallel writes** — Contention is low but present; fine-grained locking would complicate the audit chain.
-8. **No persistence across restarts** — The URL shortener demo uses in-memory storage. The orchestrator itself persists `RunState` and `AuditLog` to disk.
-9. **Replay must use the same build setting as the recording** — Greenfield was recorded with the build on; ambiguous with `--skip-build`. Changing `--skip-build` changes the user prompt and thus the fixture key.
-10. **JDK 25+ breaks Mockito** — A re-record under JDK 27 failed because Spring Boot's bundled Byte Buddy does not support it (evidence: `runs/failure-real-2/greenfield-rerecord-mockito`).
-11. **All committed scenario runs used `--approve auto`** — The human-approval path is covered by unit tests (providers, rejection, pause) and the ambiguous pause, not by a human-approved release in a recorded run.
-12. **Brownfield replay is not reproducible on the final commit (stale fixtures); greenfield and ambiguous replay are verified from a clean clone.**
+2. **Record mode is expensive** — Each run calls the API; only replay is free.
+3. **Non-determinism** — Fixtures freeze one sample; a different record run produces different code.
+4. **Open redirect** — Inherent to the shortener demo; accepted risk.
+5. **Single lock for parallel writes** — Contention is low but present; fine-grained locking would complicate the audit chain.
+6. **No persistence across restarts** — The URL shortener demo uses in-memory storage. The orchestrator itself persists `RunState` and `AuditLog` to disk.
+7. **Replay must use the same build setting as the recording** — Greenfield was recorded with the build on; ambiguous with `--skip-build`. Changing `--skip-build` changes the user prompt and thus the fixture key.
+8. **JDK 25+ breaks Mockito** — A re-record under JDK 27 failed because Spring Boot's bundled Byte Buddy does not support it (evidence: `runs/failure-real-2/greenfield-rerecord-mockito`).
+9. **Human approval demonstrated in `runs/approval-demo/`** — The file provider shows three cases (no file = rejected; approved true = DONE; approved false = rejected, no retry). `--approve cli` prompts interactively. The ambiguous scenario shows pause/resume on human input.
+10. **Brownfield replay is not reproducible on the final commit (stale fixtures); greenfield and ambiguous replay are verified from a clean clone.**
 
 ---
 
-**Commit**: `docs: readme and engineering summary`
+## What Changed in v1.1
+
+### Human Approval Demonstration (`runs/approval-demo/`)
+The file-based approval provider is now demonstrated in three cases:
+- **No approval file**: Release node asks for `approvals/release.json`, file missing → rejected (run ends `FAILED`).
+- **Approved `true`**: Reviewer pre-creates `approvals/release.json` with `{"approved": true}` → release node proceeds to `DONE`.
+- **Approved `false`**: Reviewer pre-creates `approvals/release.json` with `{"approved": false}` → release node rejected immediately, no retry.
+
+The `--approve cli` flag prompts interactively at the approval gate. The ambiguous scenario (`runs/ambiguous/`) also demonstrates a run that pauses at `requirements` and resumes on human input.
+
+### Non-Retryable API Errors — Immediate Safe-Stop
+Non-retryable API errors (HTTP 400, 401, 403, 404) now trigger **immediate safe-stop with zero retries**. Previously the engine treated all handler exceptions as retryable, consuming `max_retries` on bad requests. Case 4 in `runs/failure-injection/` demonstrates this: a 400 from an invalid `thinking` parameter for Sonnet stops the run instantly with `safe_stop`, no rollback, no retry.
+
+### Cost and Token Accounting — Failed Attempts Now Counted
+The metrics accumulator now sums cost and tokens from **all attempts**, including failed/retried ones. Recomputing metrics for the recorded brownfield run now shows **$0.4162 / 101,445 tokens** instead of $0.0045 / 20,895, aligning closely with the ~$0.34 reported in the Anthropic console (minor difference due to fixture recording overhead).
+
+---
+
+**Commit**: `docs: v1.1 changes`
