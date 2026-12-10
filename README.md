@@ -301,6 +301,26 @@ python -m orchestrator run \
 ```
 **Expected**: All 8 nodes pass, 0 retries, 0 rollbacks. Metrics show ~100% success rate, cost ~$0.042, tokens ~24k. The `clarifications.json` from `scenarios/ambiguous/` is automatically copied into the new workspace before running.
 
+---
+
+### Optional: Compile and Test the Generated App
+
+Replay uses `--skip-build` (no Java or Maven required). To also compile and test the generated application:
+
+- Use **JDK 17 to 21** (JDK 25+ breaks Mockito's bundled Byte Buddy).
+- Run the same commands **without `--skip-build`**.
+- Maven must be installed and on `PATH`.
+
+```bash
+# Example: greenfield replay with build
+python -m orchestrator run \
+  --requirement scenarios/greenfield/requirement.md \
+  --run-id greenfield-replay-build \
+  --mode replay \
+  --approve auto \
+  --cost-cap 3.0
+```
+
 ### Record Mode (Requires API Key)
 ```bash
 export ANTHROPIC_API_KEY="sk-ant-..."  # In shell, NEVER in a file
@@ -365,6 +385,9 @@ The goal was a **deterministic orchestration engine** for LLM-driven SDLC, not a
 4. **Non-determinism** — Fixtures freeze one sample; a different record run produces different code.
 5. **400 errors burn retries** — No distinction between retryable (transient) and non-retryable (bad request) API errors.
 6. **Open redirect** — Inherent to the shortener demo; accepted risk.
+7. **Replay fixtures are keyed by the full prompt text** — editing any prompt requires re-recording.
+8. **The in-app cost figure under-reports failed attempts** — the Anthropic console is the source of truth.
+9. **Greenfield and ambiguous replay is verified** — brownfield replay reproduces the recorded safe-stop only.
 
 ---
 
