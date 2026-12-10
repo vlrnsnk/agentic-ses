@@ -1,0 +1,7 @@
+{
+  "reason": "retries exhausted: mutating_node",
+  "node": "mutating_node",
+  "ts": "2026-12-10T01:29:30.695080+00:00",
+  "tokens": 0,
+  "cost_usd": 0.0
+}

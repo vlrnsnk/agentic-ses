@@ -1,0 +1,15 @@
+{
+  "run_id": "failure-case2b",
+  "nodes": {
+    "policy_node": {
+      "status": "FAILED",
+      "attempts": 0,
+      "inputs": {}
+    }
+  },
+  "artifacts": {},
+  "lineage": [],
+  "cost_usd": 0.0,
+  "safe_stop": "Policy violation: Directory traversal not allowed: ../evil.txt",
+  "paused": null
+}

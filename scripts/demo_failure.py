@@ -165,6 +165,11 @@ async def run_case(
 
     final_state = await engine.run()
 
+    # Remove .git directory created by Workspace.init() so outputs can be committed cleanly
+    git_dir = case_dir / ".git"
+    if git_dir.exists():
+        shutil.rmtree(git_dir)
+
     # Verify audit chain
     audit_path = case_dir / "audit.jsonl"
     audit = AuditLog(audit_path)

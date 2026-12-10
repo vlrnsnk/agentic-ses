@@ -1,0 +1,29 @@
+{
+  "run_id": "failure-case3",
+  "nodes": {
+    "expensive_node": {
+      "status": "FAILED",
+      "attempts": 0,
+      "inputs": {}
+    }
+  },
+  "artifacts": {
+    "expensive.txt": {
+      "path": "expensive.txt",
+      "sha256": "ed7002b439e9ac845f22357d822bac1444730fbdb6016d3ec9432297b9ec9f73",
+      "produced_by": "expensive_node"
+    }
+  },
+  "lineage": [
+    {
+      "node": "expensive_node",
+      "produced": [
+        "expensive.txt"
+      ],
+      "consumed": {}
+    }
+  ],
+  "cost_usd": 2.0,
+  "safe_stop": "Cost cap exceeded: spent $2.0000, cap $1.0000",
+  "paused": null
+}

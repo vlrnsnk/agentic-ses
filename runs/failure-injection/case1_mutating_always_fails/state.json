@@ -1,0 +1,15 @@
+{
+  "run_id": "failure-case1",
+  "nodes": {
+    "mutating_node": {
+      "status": "FAILED",
+      "attempts": 2,
+      "inputs": {}
+    }
+  },
+  "artifacts": {},
+  "lineage": [],
+  "cost_usd": 0.0,
+  "safe_stop": "retries exhausted: mutating_node",
+  "paused": null
+}

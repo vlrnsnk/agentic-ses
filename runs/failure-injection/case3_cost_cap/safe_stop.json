@@ -1,0 +1,7 @@
+{
+  "reason": "Cost cap exceeded: spent $2.0000, cap $1.0000",
+  "node": "expensive_node",
+  "ts": "2026-12-10T01:29:30.976931+00:00",
+  "tokens": 0,
+  "cost_usd": 0.0
+}

@@ -1,0 +1,7 @@
+{
+  "reason": "Policy violation: AWS access key detected in content",
+  "node": "policy_node",
+  "ts": "2026-12-10T01:29:30.815199+00:00",
+  "tokens": 0,
+  "cost_usd": 0.0
+}
