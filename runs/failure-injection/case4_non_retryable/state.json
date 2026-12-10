@@ -1,0 +1,15 @@
+{
+  "run_id": "failure-case4",
+  "nodes": {
+    "llm_node": {
+      "status": "FAILED",
+      "attempts": 0,
+      "inputs": {}
+    }
+  },
+  "artifacts": {},
+  "lineage": [],
+  "cost_usd": 0.0,
+  "safe_stop": "non-retryable error: Invalid request: model not found",
+  "paused": null
+}
